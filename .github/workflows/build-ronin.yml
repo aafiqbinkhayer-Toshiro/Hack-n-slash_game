@@ -1,0 +1,526 @@
+name: Build Ash Ronin
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+
+      - name: Godot
+        run: |
+          B=https://github.com/godotengine/godot/releases/download/4.3-stable
+          wget -q $B/Godot_v4.3-stable_linux.x86_64.zip $B/Godot_v4.3-stable_export_templates.tpz
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip
+          sudo mv Godot_v4.3-stable_linux.x86_64 /usr/local/bin/godot
+          T=$HOME/.local/share/godot/export_templates/4.3.stable
+          mkdir -p $T $HOME/.config/godot
+          unzip -q Godot_v4.3-stable_export_templates.tpz && mv templates/* $T/
+          keytool -genkeypair -keystore $HOME/key.jks -storepass android -keypass android \
+            -alias key -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Debug"
+          printf '[gd_resource type="EditorSettings" format=3]\n[resource]\nexport/android/java_sdk_path = "%s"\nexport/android/android_sdk_path = "%s"\n' "$JAVA_HOME" "$ANDROID_HOME" > $HOME/.config/godot/editor_settings-4.3.tres
+
+      - name: Game
+        run: |
+          mkdir -p game out && cd game
+          cat > project.godot <<'EOF'
+          config_version=5
+          [application]
+          config/name="Ash Ronin"
+          run/main_scene="res://main.tscn"
+          [display]
+          window/size/viewport_width=320
+          window/size/viewport_height=180
+          window/stretch/mode="viewport"
+          window/stretch/aspect="keep"
+          window/handheld/orientation=0
+          [rendering]
+          renderer/rendering_method="gl_compatibility"
+          renderer/rendering_method.mobile="gl_compatibility"
+          textures/canvas_textures/default_texture_filter=0
+          2d/snap/snap_2d_transforms_to_pixel=true
+          textures/vram_compression/import_etc2_astc=true
+          EOF
+          cat > main.tscn <<'EOF'
+          [gd_scene load_steps=2 format=3]
+          [ext_resource type="Script" path="res://main.gd" id="1"]
+          [node name="Main" type="Node2D"]
+          script = ExtResource("1")
+          EOF
+          cat > export_presets.cfg <<'EOF'
+          [preset.0]
+          name="Android"
+          platform="Android"
+          runnable=true
+          export_filter="all_resources"
+          [preset.0.options]
+          gradle_build/use_gradle_build=false
+          architectures/armeabi-v7a=true
+          architectures/arm64-v8a=true
+          package/unique_name="com.aafiq.ashronin"
+          package/name="Ash Ronin"
+          package/signed=true
+          screen/immersive_mode=true
+          EOF
+          cat > main.gd <<'EOF'
+          extends Node2D
+
+          const G = 150.0
+          # name, hp, atk, speed, scarf colour, weapon, skill
+          const HEROES = [["KAI", 100, 12, 85, Color(0.9, 0.15, 0.2), 0, "WAVE"],
+              ["BORO", 140, 14, 68, Color(1.0, 0.65, 0.1), 1, "QUAKE"],
+              ["NILA", 80, 11, 105, Color(0.2, 0.85, 0.9), 2, "WHIRL"]]
+          # name, range, damage, swing time
+          const WEAPONS = [["SWORD", 26, 1.0, 0.28], ["FIST", 17, 0.7, 0.16], ["MACHETE", 23, 1.45, 0.38]]
+          # name, hp, damage, speed, size
+          const FOES = [["Husk", 30, 8, 35, 1.0], ["Stalker", 22, 7, 62, 0.85], ["Brute", 75, 16, 24, 1.35],
+              ["IRON WARDEN", 260, 18, 30, 1.8], ["THE MIMIC", 220, 14, 75, 1.2], ["ASH KING", 520, 22, 48, 2.0]]
+          const STORY = ["Chai-er rajje surjo nibhe geche.\nTumi mukhhin ek joddha.\nProthom shil: Iron Warden-er kache.",
+              "Warden porajito.\nPurono jongole keu tomake\nonusoron korche...",
+              "Shesh durgo.\nAsh King tomar mukh churi korechilo.\nFeriye nao."]
+
+          var state = "menu"
+          var level = 0
+          var hero = 0
+          var weapon = 0
+          var p = {}
+          var foes = []
+          var shots = []
+          var parts = []
+          var plats = []
+          var waves = []
+          var save = ConfigFile.new()
+          var xp = 0
+          var cam = 0.0
+          var shake = 0.0
+          var slow = 0.0
+          var msg = ""
+          var msgt = 0.0
+          var arena = -1.0
+          var boss_done = false
+          var fingers = {}
+          var voices = []
+          var sounds = {}
+          var t = 0.0
+          var buttons = {"left": Vector2(25, 156), "right": Vector2(67, 156), "atk": Vector2(292, 152),
+              "jump": Vector2(256, 162), "dash": Vector2(272, 122), "skill": Vector2(304, 108),
+              "slow": Vector2(230, 134), "swap": Vector2(304, 74)}
+
+          func _ready():
+              randomize()
+              save.load("user://save.cfg")
+              for i in 4:
+                  var a = AudioStreamPlayer.new()
+                  a.volume_db = -10.0
+                  add_child(a)
+                  voices.append(a)
+              sounds = {"hit": tone(160, 0.09, true), "swing": tone(500, 0.06, true), "jump": tone(330, 0.1, false),
+                  "power": tone(720, 0.3, false), "die": tone(90, 0.5, true)}
+
+          func tone(freq, secs, noise):
+              var n = int(11025 * secs)
+              var data = PackedByteArray()
+              data.resize(n)
+              for i in n:
+                  var k = float(i) / n
+                  var v = 1.0 if fmod(i * freq * (1.0 - k * 0.5) / 11025.0, 1.0) < 0.5 else -1.0
+                  if noise:
+                      v = (v + randf_range(-1.0, 1.0)) * 0.5
+                  data.encode_s8(i, int(v * (1.0 - k) * 60))
+              var w = AudioStreamWAV.new()
+              w.mix_rate = 11025
+              w.data = data
+              return w
+
+          func play(n):
+              var a = voices.pop_front()
+              a.stream = sounds[n]
+              a.play()
+              voices.append(a)
+
+          func rank():
+              return 1 + int(sqrt(save.get_value("xp", str(hero), 0) / 80.0))
+
+          func start_level():
+              var h = HEROES[hero]
+              var hp = h[1] + (rank() - 1) * 12
+              weapon = h[5]
+              p = {"x": 30.0, "y": G, "vx": 0.0, "vy": 0.0, "face": 1, "hp": hp, "max": hp, "en": 50.0,
+                  "atk": 0.0, "combo": 0, "chain": 0.0, "dash": 0.0, "cool": 0.0, "inv": 0.0, "jumps": 0}
+              foes.clear()
+              shots.clear()
+              parts.clear()
+              waves = []
+              for i in 4 + level * 2:
+                  waves.append(220 + i * 170)
+              plats = []
+              for i in 5 + level * 2:
+                  plats.append(Rect2(260 + i * 160, 112 - (i % 3) * 8, 46, 5))
+              arena = -1.0
+              boss_done = false
+              state = "story"
+
+          func spawn(kind, x):
+              var f = FOES[kind]
+              var hp = f[1] * (1.0 + level * 0.3)
+              foes.append({"k": kind, "x": x, "y": G, "vy": 0.0, "face": -1, "hp": hp, "max": hp,
+                  "wind": 0.0, "cool": 1.0, "flash": 0.0, "spec": 3.0, "rage": false})
+              if kind >= 3:
+                  say(f[0] + ("  !! SURPRISE !!" if kind == 4 else ""))
+
+          func say(s):
+              msg = s
+              msgt = 2.2
+
+          func burst(x, y, col, n):
+              for i in n:
+                  if parts.size() < 90:
+                      parts.append([x, y, randf_range(-70, 70), randf_range(-110, 20), 0.5, col])
+
+          func hit_foe(f, dmg):
+              f.hp -= dmg
+              f.flash = 0.12
+              f.x += p.face * (7.0 if f.k < 3 else 2.0)
+              p.en = min(p.en + 5.0, 100.0)
+              shake = 0.12
+              burst(f.x, f.y - 16, Color(1, 0.8, 0.3), 6)
+              play("hit")
+
+          func hurt(dmg):
+              if p.inv > 0:
+                  return
+              p.hp -= dmg
+              p.inv = 0.6
+              shake = 0.3
+              burst(p.x, p.y - 14, Color(0.9, 0.1, 0.1), 8)
+              play("hit")
+              if p.hp <= 0:
+                  state = "dead"
+                  play("die")
+
+          func act(b):
+              if b == "jump" and p.jumps < 2:
+                  p.vy = -190.0
+                  p.jumps += 1
+                  play("jump")
+              elif b == "dash" and p.cool <= 0:
+                  p.dash = 0.18
+                  p.cool = 0.55
+                  p.inv = max(p.inv, 0.25)
+              elif b == "atk" and p.atk <= 0:
+                  var w = WEAPONS[weapon]
+                  p.combo = (p.combo + 1) % 3 if p.chain > 0 else 0
+                  p.atk = w[3]
+                  p.chain = w[3] + 0.35
+                  play("swing")
+                  var dmg = (HEROES[hero][2] + rank() * 2) * w[2] * (1.8 if p.combo == 2 else 1.0)
+                  for f in foes:
+                      var dx = (f.x - p.x) * p.face
+                      if dx > -8 and dx < w[1] + 6 * FOES[f.k][4] and abs(f.y - p.y) < 34:
+                          hit_foe(f, dmg)
+              elif b == "swap":
+                  weapon = (weapon + 1) % 3
+                  say(WEAPONS[weapon][0])
+              elif b == "slow" and p.en >= 30 and slow <= 0:
+                  p.en -= 30
+                  slow = 3.0
+                  play("power")
+              elif b == "skill" and p.en >= 40:
+                  p.en -= 40
+                  play("power")
+                  shake = 0.35
+                  var dmg = (HEROES[hero][2] + rank() * 3) * 2.5
+                  if hero == 0:
+                      shots.append([p.x, p.y - 14, p.face * 220.0, true, dmg, 1.2])
+                  else:
+                      var reach = 80 if hero == 1 else 45
+                      for f in foes:
+                          if abs(f.x - p.x) < reach:
+                              hit_foe(f, dmg)
+                      burst(p.x, p.y - 4, HEROES[hero][4], 30)
+
+          func update_player(dt):
+              var dir = int("right" in fingers.values()) - int("left" in fingers.values())
+              if dir != 0:
+                  p.face = dir
+              for k in ["atk", "chain", "dash", "cool", "inv"]:
+                  p[k] = max(p[k] - dt, 0.0)
+              p.vx = move_toward(p.vx, dir * HEROES[hero][3], 700.0 * dt)
+              var vx = p.face * 260.0 if p.dash > 0 else p.vx
+              var old = p.y
+              p.x = max(p.x + vx * dt, 10.0)
+              p.vy = 0.0 if p.dash > 0 else p.vy + 520.0 * dt
+              p.y += p.vy * dt
+              for r in plats:
+                  if p.vy >= 0 and old <= r.position.y and p.y >= r.position.y and p.x > r.position.x and p.x < r.end.x:
+                      p.y = r.position.y
+                      p.vy = 0.0
+                      p.jumps = 0
+              if p.y >= G:
+                  p.y = G
+                  p.vy = 0.0
+                  p.jumps = 0
+              p.en = min(p.en + 4.0 * dt, 100.0)
+              if arena >= 0:
+                  p.x = clamp(p.x, arena - 140, arena + 140)
+
+          func update_foes(dt):
+              for f in foes.duplicate():
+                  var d = FOES[f.k]
+                  f.flash = max(f.flash - dt, 0.0)
+                  if f.hp <= 0:
+                      burst(f.x, f.y - 14, Color(0.6, 0.6, 0.7), 20)
+                      var gain = 80 if f.k >= 3 else 8
+                      save.set_value("xp", str(hero), save.get_value("xp", str(hero), 0) + gain)
+                      p.hp = min(p.hp + (35 if f.k >= 3 else 3), p.max)
+                      foes.erase(f)
+                      if f.k == 3 or f.k == 5:
+                          finish_level()
+                          return
+                      elif f.k == 4:
+                          arena = -1.0
+                      continue
+                  var dx = p.x - f.x
+                  f.face = 1 if dx > 0 else -1
+                  f.cool -= dt
+                  if f.k == 5 and not f.rage and f.hp < f.max * 0.5:
+                      f.rage = true
+                      say("ASH KING: EKHONO SHESH HOY NI!")
+                      spawn(1, f.x - 60)
+                      spawn(1, f.x + 60)
+                  if f.k >= 3:
+                      f.spec -= dt
+                      if f.spec <= 0:
+                          f.spec = 2.0 if f.rage else 3.5
+                          if f.k == 3:
+                              f.vy = -220.0
+                          elif f.k == 4:
+                              f.x = p.x - p.face * 30
+                              burst(f.x, f.y - 14, Color(0.7, 0.2, 1), 14)
+                          else:
+                              for h in [8, 30]:
+                                  shots.append([f.x, f.y - h, f.face * 120.0, false, 14, 3.0])
+                  var fell = f.y < G
+                  f.vy += 520.0 * dt
+                  f.y = min(f.y + f.vy * dt, G)
+                  if f.y >= G:
+                      f.vy = 0.0
+                      if fell and f.k == 3:
+                          shake = 0.4
+                          if p.y >= G and abs(dx) < 70:
+                              hurt(d[2])
+                  var reach = 18 * d[4]
+                  if f.wind > 0:
+                      f.wind -= dt
+                      if f.wind <= 0:
+                          f.cool = 0.6 if f.rage else 1.2
+                          if abs(p.x - f.x) < reach + 8 and abs(p.y - f.y) < 26 * d[4]:
+                              hurt(d[2])
+                  elif abs(dx) > reach:
+                      if abs(dx) < 200:
+                          f.x += f.face * d[3] * (1.4 if f.rage else 1.0) * dt
+                  elif f.cool <= 0:
+                      f.wind = 0.28 if f.k == 1 or f.k == 4 else 0.5
+
+          func finish_level():
+              save.save("user://save.cfg")
+              level += 1
+              if level >= 3:
+                  state = "win"
+              else:
+                  start_level()
+
+          func _process(delta: float):
+              var dt = min(delta, 0.033)
+              t += dt
+              if state == "play":
+                  msgt -= dt
+                  shake = max(shake - dt, 0.0)
+                  slow = max(slow - dt, 0.0)
+                  var wdt = dt * (0.3 if slow > 0 else 1.0)
+                  update_player(dt)
+                  if not waves.is_empty() and p.x > waves[0] - 150:
+                      var x = waves.pop_front()
+                      for i in 1 + randi() % (2 + level):
+                          spawn(randi() % (2 if level == 0 else 3), x + 40 + i * 24)
+                      if level == 1 and waves.size() == 3:
+                          arena = p.x
+                          spawn(4, p.x + 90)
+                  if waves.is_empty() and foes.is_empty() and not boss_done:
+                      boss_done = true
+                      arena = p.x + 60
+                      spawn(5 if level == 2 else 3, arena + 90)
+                  update_foes(wdt)
+                  if state == "play":
+                      for s in shots.duplicate():
+                          var sdt = dt if s[3] else wdt
+                          s[0] += s[2] * sdt
+                          s[5] -= sdt
+                          if s[3]:
+                              for f in foes:
+                                  if abs(f.x - s[0]) < 12:
+                                      hit_foe(f, s[4])
+                                      s[5] = 0
+                                      break
+                          elif abs(p.x - s[0]) < 7 and s[1] > p.y - 26 and s[1] < p.y:
+                              hurt(s[4])
+                              s[5] = 0
+                          if s[5] <= 0:
+                              shots.erase(s)
+                  for q in parts.duplicate():
+                      q[0] += q[2] * wdt
+                      q[1] += q[3] * wdt
+                      q[3] += 300.0 * wdt
+                      q[4] -= wdt
+                      if q[4] <= 0:
+                          parts.erase(q)
+                  cam = lerp(cam, max(p.x - 130.0, 0.0), min(dt * 8.0, 1.0))
+              queue_redraw()
+
+          func _input(e):
+              if e is InputEventScreenTouch and e.pressed:
+                  if state == "menu":
+                      if e.position.y > 60 and e.position.y < 140:
+                          hero = clampi(int(e.position.x / 107), 0, 2)
+                          level = 0
+                          start_level()
+                  elif state == "story":
+                      state = "play"
+                  elif state == "dead":
+                      save.save("user://save.cfg")
+                      start_level()
+                  elif state == "win":
+                      state = "menu"
+                  else:
+                      var b = button_at(e.position)
+                      fingers[e.index] = b
+                      act(b)
+              elif e is InputEventScreenTouch:
+                  fingers.erase(e.index)
+              elif e is InputEventScreenDrag and fingers.get(e.index, "") in ["left", "right", ""]:
+                  var b = button_at(e.position)
+                  fingers[e.index] = b if b in ["left", "right"] else ""
+
+          func button_at(pos):
+              for k in buttons:
+                  if pos.distance_to(buttons[k]) < 21:
+                      return k
+              return ""
+
+          func text(s, x, y, size = 8, col = Color.WHITE):
+              draw_multiline_string(ThemeDB.fallback_font, Vector2(x, y), s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, -1, col)
+
+          func rect(x, y, w, h, col):
+              draw_rect(Rect2(round(x), round(y), w, h), col)
+
+          func limb(a, mid, b, col, width):
+              draw_polyline(PackedVector2Array([a, mid, b]), col, width)
+
+          # faceless fighter: hood, one glowing slit, scarf, two-part limbs
+          func figure(x, y, face, size, body, trim, phase, air, swing, wpn):
+              draw_set_transform(Vector2(round(x - cam), round(y)), 0.0, Vector2(face * size, size))
+              var s = sin(phase)
+              var bob = abs(cos(phase)) if s != 0 else sin(t * 3.0) * 0.6
+              var hip = Vector2(0, -10 - bob)
+              var neck = hip + Vector2(1 + swing * 2, -9)
+              for side in [-1, 1]:
+                  var foot = Vector2(s * side * 6, -max(0.0, cos(phase) * side) * 4)
+                  if air:
+                      foot = Vector2(side * 4, -3 - side)
+                  limb(hip, (hip + foot) * 0.5 + Vector2(2.5, 0), foot, body.darkened(0.2), 2.5)
+              limb(neck, neck + Vector2(-5 - s, 1), neck + Vector2(-11, 3 + sin(t * 9.0) * 2), trim, 2.0)
+              limb(hip, (hip + neck) * 0.5, neck, body, 5.0)
+              draw_circle(neck + Vector2(1, -4), 4.0, body)
+              rect(neck.x + 2, neck.y - 5, 3, 1, trim.lightened(0.4))
+              var ang = lerp(2.0, -1.6, swing) if swing > 0 else 0.9 + s * 0.3
+              var hand = neck + Vector2(3, 3) + Vector2.from_angle(ang) * 6
+              limb(neck + Vector2(0, 1), neck + Vector2(0, 6), hand, body.lightened(0.15), 2.0)
+              if wpn == 0:
+                  draw_line(hand, hand + Vector2.from_angle(ang - 0.5) * 16, Color(0.85, 0.9, 1), 1.5)
+              elif wpn == 2:
+                  draw_line(hand, hand + Vector2.from_angle(ang - 0.4) * 11, Color(0.7, 0.7, 0.75), 3.0)
+              else:
+                  draw_circle(hand, 2.5, trim)
+              if swing > 0.2:
+                  draw_arc(neck + Vector2(3, 3), 19 if wpn == 0 else 14, ang - 0.5, 1.4, 8, Color(1, 1, 1, swing * 0.7), 2.0)
+              draw_set_transform(Vector2.ZERO)
+
+          func _draw():
+              var skies = [Color(0.12, 0.08, 0.16), Color(0.05, 0.14, 0.12), Color(0.2, 0.05, 0.05)]
+              rect(0, 0, 320, 180, skies[level % 3])
+              draw_circle(Vector2(250, 36), 16, Color(0.9, 0.6, 0.4, 0.8))
+              for layer in [1, 2]:
+                  for i in 9:
+                      var x = fposmod(i * 47.0 - cam * layer * 0.2, 420.0) - 50
+                      var h = 30 + (i * 37 * layer) % 45
+                      rect(x, G - h, 22, h, skies[level % 3].lightened(0.16 - layer * 0.05))
+              if state == "menu":
+                  text("ASH RONIN", 105, 28, 20)
+                  text("Hero beche nao", 122, 46)
+                  for i in 3:
+                      hero = i
+                      figure(53 + i * 107 + cam, 112, 1, 2.0, Color(0.08, 0.08, 0.1), HEROES[i][4], 0.0, false, 0.0, HEROES[i][5])
+                      text("%s  Lv%d\n%s" % [HEROES[i][0], rank(), HEROES[i][6]], 30 + i * 107, 130)
+                  return
+              rect(0, G, 320, 30, Color(0.1, 0.09, 0.09))
+              for i in 22:
+                  rect(i * 16 - fposmod(cam, 16.0), G, 14, 2, Color(0.3, 0.25, 0.22))
+              for r in plats:
+                  rect(r.position.x - cam, r.position.y, r.size.x, r.size.y, Color(0.35, 0.3, 0.3))
+              for f in foes:
+                  var body = Color(0.3, 0.3, 0.36) if f.k < 3 else Color(0.22, 0.1, 0.28)
+                  if f.flash > 0:
+                      body = Color.WHITE
+                  elif f.wind > 0:
+                      body = Color(0.8, 0.15, 0.1)
+                  figure(f.x, f.y, f.face, FOES[f.k][4], body, Color(0.7, 0.3, 0.9), t * 8.0 if f.wind <= 0 else 0.0, f.y < G, 0.0, 2 if f.k > 1 else 1)
+                  rect(f.x - cam - 9, f.y - 28 * FOES[f.k][4] - 5, 18 * f.hp / f.max, 2, Color(0.9, 0.2, 0.2))
+              var w = WEAPONS[weapon]
+              if p.inv <= 0 or int(t * 20) % 2 == 0:
+                  var moving = abs(p.vx) > 5
+                  if p.dash > 0:
+                      for i in 3:
+                          rect(p.x - cam - p.face * (8 + i * 7), p.y - 20, 5, 16, Color(HEROES[hero][4], 0.4 - i * 0.1))
+                  figure(p.x, p.y, p.face, 1.0, Color(0.06, 0.06, 0.08), HEROES[hero][4], t * 13.0 if moving else 0.0,
+                      p.vy != 0, p.atk / w[3], weapon)
+              for s in shots:
+                  rect(s[0] - cam - 3, s[1] - 5, 6, 10, HEROES[hero][4] if s[3] else Color(1, 0.4, 0.1))
+              for q in parts:
+                  rect(q[0] - cam, q[1], 2, 2, q[5])
+              if slow > 0:
+                  rect(0, 0, 320, 180, Color(0.3, 0.5, 1.0, 0.18))
+              rect(6, 6, 80, 5, Color(0.2, 0, 0))
+              rect(6, 6, 80 * max(p.hp, 0) / p.max, 5, Color(0.9, 0.2, 0.2))
+              rect(6, 13, 80 * p.en / 100.0, 3, Color(0.3, 0.7, 1))
+              text("%s Lv%d  Stage %d  %s" % [HEROES[hero][0], rank(), level + 1, w[0]], 6, 25)
+              for k in buttons:
+                  draw_circle(buttons[k], 16, Color(1, 1, 1, 0.14))
+                  text({"left": "<", "right": ">"}.get(k, k.to_upper()), buttons[k].x - (3 if k in ["left", "right"] else 11), buttons[k].y + 3, 7)
+              if msgt > 0:
+                  text(msg, 100, 52, 10, Color(1, 0.85, 0.3))
+              if state != "play":
+                  rect(0, 40, 320, 90, Color(0, 0, 0, 0.85))
+                  var s = STORY[level % 3] if state == "story" else ("Tumi porajito.\nAbar uthe darao." if state == "dead" else "Ash King-er poton.\nTumi tomar mukh phire pele.")
+                  text(s + "\n\n[ tap ]", 40, 62, 10)
+          EOF
+
+      - name: Export and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: /home/runner/key.jks
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: key
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: android
+        run: |
+          godot --headless --path game --import
+          godot --headless --path game --quit-after 60 2>&1 | tee run.log
+          if grep -q "SCRIPT ERROR" run.log; then exit 1; fi
+          godot --headless --path game --export-release Android "$PWD/out/AshRonin.apk"
+          test -s out/AshRonin.apk
+          gh release create "ronin-${{ github.run_number }}-${{ github.run_attempt }}" out/AshRonin.apk \
+            --repo "$GITHUB_REPOSITORY" --title "Ash Ronin ${{ github.run_number }}" --notes "Android APK"
