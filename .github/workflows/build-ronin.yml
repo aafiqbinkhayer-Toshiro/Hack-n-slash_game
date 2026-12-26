@@ -91,10 +91,11 @@ jobs:
           package/unique_name="com.aafiq.ashronin"
           package/name="Ash Ronin"
           package/signed=true
-          version/code=${{ github.run_number }}
-          version/name="1.${{ github.run_number }}"
+          version/code=__VC__
+          version/name="1.__VC__"
           screen/immersive_mode=true
           EOF
+          sed -i "s/__VC__/$GITHUB_RUN_NUMBER/g" export_presets.cfg
           cat > main.gd <<'EOF'
           extends Node2D
 
