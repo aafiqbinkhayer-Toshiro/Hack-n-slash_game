@@ -33,6 +33,7 @@ jobs:
           config_version=5
           [application]
           config/name="Ash Ronin"
+          config/icon="res://icon.svg"
           run/main_scene="res://main.tscn"
           [display]
           window/size/viewport_width=320
@@ -46,6 +47,16 @@ jobs:
           textures/canvas_textures/default_texture_filter=0
           2d/snap/snap_2d_transforms_to_pixel=true
           textures/vram_compression/import_etc2_astc=true
+          EOF
+          cat > icon.svg <<'EOF'
+          <svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192">
+          <rect width="192" height="192" fill="#24101c"/>
+          <circle cx="96" cy="78" r="62" fill="#c92a2a"/>
+          <path d="M44 192 C48 130 66 56 96 46 C126 56 144 130 148 192Z" fill="#0b0b10"/>
+          <path d="M72 92 H120 L116 102 H76Z" fill="#fff4d6"/>
+          <path d="M70 122 L20 140 L44 146 L26 164 L90 134Z" fill="#ff3b3b"/>
+          <path d="M150 20 L164 28 L92 170 L84 174 L86 164Z" fill="#dfe8ff"/>
+          </svg>
           EOF
           cat > main.tscn <<'EOF'
           [gd_scene load_steps=2 format=3]
@@ -61,7 +72,7 @@ jobs:
           export_filter="all_resources"
           [preset.0.options]
           gradle_build/use_gradle_build=false
-          architectures/armeabi-v7a=true
+          architectures/armeabi-v7a=false
           architectures/arm64-v8a=true
           package/unique_name="com.aafiq.ashronin"
           package/name="Ash Ronin"
@@ -108,20 +119,74 @@ jobs:
           var voices = []
           var sounds = {}
           var t = 0.0
-          var buttons = {"left": Vector2(25, 156), "right": Vector2(67, 156), "atk": Vector2(292, 152),
-              "jump": Vector2(256, 162), "dash": Vector2(272, 122), "skill": Vector2(304, 108),
-              "slow": Vector2(230, 134), "swap": Vector2(304, 74)}
+          var buttons = {"atk": Vector2(262, 154), "jump": Vector2(300, 138), "power": Vector2(292, 100)}
+          var stick = -1
+          var origin = Vector2.ZERO
+          var stickx = 0
+          var lasttap = 0.0
+          var swapped = false
+          var flash = 0.0
+          var amb
 
           func _ready():
               randomize()
               save.load("user://save.cfg")
-              for i in 4:
+              for i in 6:
                   var a = AudioStreamPlayer.new()
                   a.volume_db = -10.0
                   add_child(a)
                   voices.append(a)
               sounds = {"hit": tone(160, 0.09, true), "swing": tone(500, 0.06, true), "jump": tone(330, 0.1, false),
-                  "power": tone(720, 0.3, false), "die": tone(90, 0.5, true)}
+                  "power": tone(720, 0.3, false), "die": tone(90, 0.5, true), "wave": tone(420, 0.35, true),
+                  "quake": tone(60, 0.5, true), "orb": tone(900, 0.25, false), "fire": tone(130, 0.6, true), "ult": tone(240, 0.9, false)}
+              amb = AudioStreamPlayer.new()
+              amb.stream = war_loop()
+              amb.volume_db = -9.0
+              add_child(amb)
+              apply()
+
+          func opt(k, d = 1):
+              return save.get_value("s", k, d)
+
+          func apply():
+              var w = get_window()
+              var res = opt("res")
+              w.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS if res == 2 else Window.CONTENT_SCALE_MODE_VIEWPORT
+              w.content_scale_size = Vector2i(640, 360) if res == 1 else Vector2i(320, 180)
+              w.content_scale_factor = 2.0 if res == 1 else 1.0
+              if opt("amb") == 1:
+                  if not amb.playing:
+                      amb.play()
+              else:
+                  amb.stop()
+
+          # battlefield bed: wind, war drums, distant blasts and steel
+          func war_loop():
+              var rate = 11025
+              var n = rate * 8
+              var data = PackedByteArray()
+              data.resize(n)
+              var low = 0.0
+              for i in n:
+                  var sec = float(i) / rate
+                  low += (randf_range(-1.0, 1.0) - low) * 0.03
+                  var v = low * (0.6 + 0.3 * sin(TAU * sec / 4.0))
+                  var d = fmod(sec, 1.0)
+                  v += sin(TAU * 55.0 * d) * exp(-d * 14.0) * 0.5
+                  var boom = fmod(sec + 5.3, 8.0)
+                  if boom < 1.5:
+                      v += low * exp(-boom * 3.0) * 5.0
+                  var clang = fmod(sec, 2.6)
+                  if clang < 0.3:
+                      v += (sin(TAU * 1900.0 * sec) + sin(TAU * 2750.0 * sec)) * exp(-clang * 18.0) * 0.12
+                  v *= min(1.0, min(sec, 8.0 - sec) * 10.0)
+                  data.encode_s8(i, int(clamp(v, -1.0, 1.0) * 110))
+              var w = AudioStreamWAV.new()
+              w.mix_rate = rate
+              w.data = data
+              w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+              w.loop_end = n
+              return w
 
           func tone(freq, secs, noise):
               var n = int(11025 * secs)
@@ -139,6 +204,8 @@ jobs:
               return w
 
           func play(n):
+              if opt("sfx") == 0:
+                  return
               var a = voices.pop_front()
               a.stream = sounds[n]
               a.play()
@@ -152,7 +219,7 @@ jobs:
               var hp = h[1] + (rank() - 1) * 12
               weapon = h[5]
               p = {"x": 30.0, "y": G, "vx": 0.0, "vy": 0.0, "face": 1, "hp": hp, "max": hp, "en": 50.0,
-                  "atk": 0.0, "combo": 0, "chain": 0.0, "dash": 0.0, "cool": 0.0, "inv": 0.0, "jumps": 0}
+                  "rush": 0.0, "tick": 0.0, "rdmg": 0.0, "wide": 0.0, "atk": 0.0, "combo": 0, "chain": 0.0, "dash": 0.0, "cool": 0.0, "inv": 0.0, "jumps": 0}
               foes.clear()
               shots.clear()
               parts.clear()
@@ -204,6 +271,58 @@ jobs:
                   state = "dead"
                   play("die")
 
+          # shot: x, y, vx, friendly, damage, life, width, height, colour, shape, already hit
+          func shoot(x, y, vx, mine, dmg, life, w, h, col, shape):
+              shots.append([x, y, vx, mine, dmg, life, w, h, col, shape, []])
+
+          func power_up():
+              var col = HEROES[hero][4]
+              var dmg = (HEROES[hero][2] + rank() * 3) * 1.0
+              if p.en >= 100:
+                  p.en = 0.0
+                  p.rush = 1.3
+                  p.wide = 200.0
+                  p.rdmg = dmg * 0.8
+                  p.inv = 1.8
+                  flash = 0.5
+                  slow = 1.8
+                  play("ult")
+                  say(["CRIMSON STORM!", "SKY BREAKER!", "THOUSAND PETALS!"][hero])
+                  for i in 6:
+                      if hero == 0:
+                          shoot(p.x - 20 - i * 25, G - 22, 260.0 * p.face, true, dmg, 1.4, 10, 44, col, 1)
+                      elif hero == 1:
+                          shoot(p.x - 100 + i * 40, G - 8, 0.0, true, dmg, 0.5 + i * 0.12, 18, 70, col, 0)
+                      else:
+                          shoot(p.x, G - 6 - i * 9, 200.0 * (1 if i % 2 else -1), true, dmg, 1.2, 9, 9, col, 2)
+              elif p.en >= 35 and p.chain > 0 and p.combo >= 1:
+                  p.en -= 35
+                  p.rush = 0.6
+                  p.wide = 34.0
+                  p.rdmg = dmg * 0.7
+                  p.inv = 0.7
+                  play("ult")
+                  say(["BLADE RUSH!", "IRON BARRAGE!", "PHANTOM STEP!"][hero])
+                  if hero == 2:
+                      p.x += p.face * 60
+              elif p.en >= 25:
+                  p.en -= 25
+                  p.atk = 0.3
+                  shake = 0.2
+                  if hero == 0:
+                      play("wave")
+                      shoot(p.x, p.y - 14, p.face * 230.0, true, dmg * 2.2, 1.1, 9, 26, col, 1)
+                  elif hero == 1:
+                      play("quake")
+                      for d in [-1, 1]:
+                          shoot(p.x, G - 6, d * 140.0, true, dmg * 2.0, 0.6, 22, 12, col, 0)
+                  else:
+                      play("orb")
+                      for d in [-12, 0, 12]:
+                          shoot(p.x, p.y - 14 + d, p.face * 190.0, true, dmg, 1.1, 8, 8, col, 2)
+              else:
+                  say("Power kom")
+
           func act(b):
               if b == "jump" and p.jumps < 2:
                   p.vy = -190.0
@@ -211,42 +330,39 @@ jobs:
                   play("jump")
               elif b == "dash" and p.cool <= 0:
                   p.dash = 0.18
-                  p.cool = 0.55
+                  p.cool = 0.5
                   p.inv = max(p.inv, 0.25)
+                  play("swing")
               elif b == "atk" and p.atk <= 0:
                   var w = WEAPONS[weapon]
                   p.combo = (p.combo + 1) % 3 if p.chain > 0 else 0
                   p.atk = w[3]
-                  p.chain = w[3] + 0.35
+                  p.chain = w[3] + 0.4
                   play("swing")
                   var dmg = (HEROES[hero][2] + rank() * 2) * w[2] * (1.8 if p.combo == 2 else 1.0)
                   for f in foes:
                       var dx = (f.x - p.x) * p.face
                       if dx > -8 and dx < w[1] + 6 * FOES[f.k][4] and abs(f.y - p.y) < 34:
                           hit_foe(f, dmg)
+              elif b == "power":
+                  power_up()
               elif b == "swap":
                   weapon = (weapon + 1) % 3
                   say(WEAPONS[weapon][0])
-              elif b == "slow" and p.en >= 30 and slow <= 0:
-                  p.en -= 30
-                  slow = 3.0
-                  play("power")
-              elif b == "skill" and p.en >= 40:
-                  p.en -= 40
-                  play("power")
-                  shake = 0.35
-                  var dmg = (HEROES[hero][2] + rank() * 3) * 2.5
-                  if hero == 0:
-                      shots.append([p.x, p.y - 14, p.face * 220.0, true, dmg, 1.2])
-                  else:
-                      var reach = 80 if hero == 1 else 45
-                      for f in foes:
-                          if abs(f.x - p.x) < reach:
-                              hit_foe(f, dmg)
-                      burst(p.x, p.y - 4, HEROES[hero][4], 30)
 
           func update_player(dt):
-              var dir = int("right" in fingers.values()) - int("left" in fingers.values())
+              var dir = stickx
+              if p.rush > 0:
+                  p.rush -= dt
+                  p.tick -= dt
+                  p.x += p.face * 60.0 * dt
+                  if p.tick <= 0:
+                      p.tick = 0.1
+                      play("hit")
+                      for f in foes:
+                          if abs(f.x - p.x) < p.wide:
+                              hit_foe(f, p.rdmg)
+                              p.en = max(p.en - 5.0, 0.0)
               if dir != 0:
                   p.face = dir
               for k in ["atk", "chain", "dash", "cool", "inv"]:
@@ -297,15 +413,22 @@ jobs:
                   if f.k >= 3:
                       f.spec -= dt
                       if f.spec <= 0:
-                          f.spec = 2.0 if f.rage else 3.5
+                          f.spec = 2.0 if f.rage else 3.3
                           if f.k == 3:
                               f.vy = -220.0
                           elif f.k == 4:
-                              f.x = p.x - p.face * 30
+                              f.x = p.x - p.face * 45
+                              play("orb")
                               burst(f.x, f.y - 14, Color(0.7, 0.2, 1), 14)
+                              for h in [6, 18, 36]:
+                                  shoot(f.x, f.y - h, (1 if p.x > f.x else -1) * (70.0 + h * 2), false, 9, 2.5, 7, 7, Color(0.8, 0.3, 1), 2)
                           else:
-                              for h in [8, 30]:
-                                  shots.append([f.x, f.y - h, f.face * 120.0, false, 14, 3.0])
+                              play("fire")
+                              if randi() % 2 == 0:
+                                  for i in 3:
+                                      shoot(p.x - 50 + i * 50, G - 35, 0.0, false, 18, 1.3, 12, 70, Color(1, 0.35, 0.05), 3)
+                              else:
+                                  shoot(f.x, f.y - 14, f.face * 95.0, false, 22, 3.5, 24, 24, Color(1, 0.6, 0.1), 2)
                   var fell = f.y < G
                   f.vy += 520.0 * dt
                   f.y = min(f.y + f.vy * dt, G)
@@ -313,6 +436,9 @@ jobs:
                       f.vy = 0.0
                       if fell and f.k == 3:
                           shake = 0.4
+                          play("quake")
+                          for side in [-1, 1]:
+                              shoot(f.x, G - 4, side * 120.0, false, 14, 1.4, 16, 9, Color(0.6, 0.7, 0.9), 0)
                           if p.y >= G and abs(dx) < 70:
                               hurt(d[2])
                   var reach = 18 * d[4]
@@ -343,6 +469,7 @@ jobs:
                   msgt -= dt
                   shake = max(shake - dt, 0.0)
                   slow = max(slow - dt, 0.0)
+                  flash = max(flash - dt, 0.0)
                   var wdt = dt * (0.3 if slow > 0 else 1.0)
                   update_player(dt)
                   if not waves.is_empty() and p.x > waves[0] - 150:
@@ -364,13 +491,13 @@ jobs:
                           s[5] -= sdt
                           if s[3]:
                               for f in foes:
-                                  if abs(f.x - s[0]) < 12:
+                                  if abs(f.x - s[0]) < 8 + s[6] / 2.0 and not f in s[10]:
+                                      s[10].append(f)
                                       hit_foe(f, s[4])
-                                      s[5] = 0
-                                      break
-                          elif abs(p.x - s[0]) < 7 and s[1] > p.y - 26 and s[1] < p.y:
-                              hurt(s[4])
-                              s[5] = 0
+                          else:
+                              var warn = s[9] == 3 and s[5] > 0.6
+                              if not warn and abs(p.x - s[0]) < 3 + s[6] / 2.0 and s[1] + s[7] / 2.0 > p.y - 22 and s[1] - s[7] / 2.0 < p.y:
+                                  hurt(s[4])
                           if s[5] <= 0:
                               shots.erase(s)
                   for q in parts.duplicate():
@@ -385,11 +512,26 @@ jobs:
 
           func _input(e):
               if e is InputEventScreenTouch and e.pressed:
+                  var q = e.position
                   if state == "menu":
-                      if e.position.y > 60 and e.position.y < 140:
-                          hero = clampi(int(e.position.x / 107), 0, 2)
+                      if q.y > 148:
+                          state = "settings"
+                      elif q.y > 55:
+                          hero = clampi(int(q.x / 107), 0, 2)
                           level = 0
                           start_level()
+                  elif state == "settings":
+                      var row = int((q.y - 40) / 28)
+                      if row == 0:
+                          save.set_value("s", "res", (opt("res") + 1) % 3)
+                      elif row == 1:
+                          save.set_value("s", "sfx", 1 - opt("sfx"))
+                      elif row == 2:
+                          save.set_value("s", "amb", 1 - opt("amb"))
+                      elif row == 3:
+                          state = "menu"
+                      save.save("user://save.cfg")
+                      apply()
                   elif state == "story":
                       state = "play"
                   elif state == "dead":
@@ -397,19 +539,28 @@ jobs:
                       start_level()
                   elif state == "win":
                       state = "menu"
+                  elif q.x < 160:
+                      stick = e.index
+                      origin = q
+                      swapped = false
+                      if t - lasttap < 0.28:
+                          act("dash")
+                      lasttap = t
                   else:
-                      var b = button_at(e.position)
-                      fingers[e.index] = b
-                      act(b)
-              elif e is InputEventScreenTouch:
-                  fingers.erase(e.index)
-              elif e is InputEventScreenDrag and fingers.get(e.index, "") in ["left", "right", ""]:
-                  var b = button_at(e.position)
-                  fingers[e.index] = b if b in ["left", "right"] else ""
+                      act(button_at(q))
+              elif e is InputEventScreenTouch and e.index == stick:
+                  stick = -1
+                  stickx = 0
+              elif e is InputEventScreenDrag and e.index == stick and state == "play":
+                  var d = e.position - origin
+                  stickx = 0 if abs(d.x) < 8 else int(sign(d.x))
+                  if d.y > 28 and not swapped:
+                      swapped = true
+                      act("swap")
 
           func button_at(pos):
               for k in buttons:
-                  if pos.distance_to(buttons[k]) < 21:
+                  if pos.distance_to(buttons[k]) < 22:
                       return k
               return ""
 
@@ -462,11 +613,19 @@ jobs:
                       rect(x, G - h, 22, h, skies[level % 3].lightened(0.16 - layer * 0.05))
               if state == "menu":
                   text("ASH RONIN", 105, 28, 20)
+                  text("[ SETTINGS ]", 128, 168, 10)
                   text("Hero beche nao", 122, 46)
                   for i in 3:
                       hero = i
                       figure(53 + i * 107 + cam, 112, 1, 2.0, Color(0.08, 0.08, 0.1), HEROES[i][4], 0.0, false, 0.0, HEROES[i][5])
                       text("%s  Lv%d\n%s" % [HEROES[i][0], rank(), HEROES[i][6]], 30 + i * 107, 130)
+                  return
+              if state == "settings":
+                  var rows = ["RESOLUTION: " + ["PIXEL", "MEDIUM", "SHARP"][opt("res")], "SFX: " + ["OFF", "ON"][opt("sfx")],
+                      "WAR AMBIENCE: " + ["OFF", "ON"][opt("amb")], "BACK"]
+                  for i in 4:
+                      rect(70, 42 + i * 28, 180, 22, Color(0, 0, 0, 0.6))
+                      text(rows[i], 80, 57 + i * 28, 10)
                   return
               rect(0, G, 320, 30, Color(0.1, 0.09, 0.09))
               for i in 22:
@@ -490,18 +649,35 @@ jobs:
                   figure(p.x, p.y, p.face, 1.0, Color(0.06, 0.06, 0.08), HEROES[hero][4], t * 13.0 if moving else 0.0,
                       p.vy != 0, p.atk / w[3], weapon)
               for s in shots:
-                  rect(s[0] - cam - 3, s[1] - 5, 6, 10, HEROES[hero][4] if s[3] else Color(1, 0.4, 0.1))
+                  var c = Vector2(s[0] - cam, s[1])
+                  var col = s[8]
+                  if s[9] == 1:
+                      draw_arc(c - Vector2(sign(s[2]) * 8, 0), s[7] / 2.0, -1.2 if s[2] > 0 else 1.9, 1.2 if s[2] > 0 else 4.3, 10, col, 4.0)
+                  elif s[9] == 2:
+                      draw_circle(c, s[6] / 2.0, col)
+                      draw_circle(c, s[6] / 4.0, Color.WHITE)
+                  elif s[9] == 3 and s[5] > 0.6:
+                      rect(c.x - 6, G - 2, 12, 2, Color(1, 0.9, 0.2))
+                  else:
+                      var half = Vector2(s[6] / 2.0, s[7] / 2.0)
+                      draw_colored_polygon(PackedVector2Array([c + Vector2(-half.x, half.y), c + Vector2(0, -half.y), c + half]), col)
               for q in parts:
                   rect(q[0] - cam, q[1], 2, 2, q[5])
               if slow > 0:
                   rect(0, 0, 320, 180, Color(0.3, 0.5, 1.0, 0.18))
+              if flash > 0:
+                  rect(0, 0, 320, 180, Color(HEROES[hero][4], flash))
               rect(6, 6, 80, 5, Color(0.2, 0, 0))
               rect(6, 6, 80 * max(p.hp, 0) / p.max, 5, Color(0.9, 0.2, 0.2))
               rect(6, 13, 80 * p.en / 100.0, 3, Color(0.3, 0.7, 1))
               text("%s Lv%d  Stage %d  %s" % [HEROES[hero][0], rank(), level + 1, w[0]], 6, 25)
               for k in buttons:
-                  draw_circle(buttons[k], 16, Color(1, 1, 1, 0.14))
-                  text({"left": "<", "right": ">"}.get(k, k.to_upper()), buttons[k].x - (3 if k in ["left", "right"] else 11), buttons[k].y + 3, 7)
+                  var full = k == "power" and p.en >= 100
+                  draw_circle(buttons[k], 17, Color(1, 0.8, 0.2, 0.6) if full else Color(1, 1, 1, 0.16))
+                  text({"atk": "ATK", "jump": "JUMP", "power": "SUPER"}[k], buttons[k].x - 12, buttons[k].y + 3, 7)
+              if stick >= 0:
+                  draw_arc(origin, 16, 0, TAU, 20, Color(1, 1, 1, 0.3), 2.0)
+                  draw_circle(origin + Vector2(stickx * 12, 0), 7, Color(1, 1, 1, 0.3))
               if msgt > 0:
                   text(msg, 100, 52, 10, Color(1, 0.85, 0.3))
               if state != "play":
@@ -520,7 +696,9 @@ jobs:
           godot --headless --path game --import
           godot --headless --path game --quit-after 60 2>&1 | tee run.log
           if grep -q "SCRIPT ERROR" run.log; then exit 1; fi
-          godot --headless --path game --export-release Android "$PWD/out/AshRonin.apk"
-          test -s out/AshRonin.apk
-          gh release create "ronin-${{ github.run_number }}-${{ github.run_attempt }}" out/AshRonin.apk \
-            --repo "$GITHUB_REPOSITORY" --title "Ash Ronin ${{ github.run_number }}" --notes "Android APK"
+          godot --headless --path game --export-release Android "$PWD/out/AshRonin-arm64.apk"
+          sed -i 's|v7a=false|v7a=true|; s|arm64-v8a=true|arm64-v8a=false|' game/export_presets.cfg
+          godot --headless --path game --export-release Android "$PWD/out/AshRonin-arm32.apk"
+          ls -lh out
+          gh release create "ronin-${{ github.run_number }}-${{ github.run_attempt }}" out/*.apk \
+            --repo "$GITHUB_REPOSITORY" --title "Ash Ronin ${{ github.run_number }}" --notes "arm64: most phones. arm32: old phones."
