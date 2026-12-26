@@ -10,6 +10,22 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
+      - name: Signing key (made once, then reused)
+        run: |
+          if [ ! -f signing/ashronin.jks ]; then
+            mkdir -p signing
+            keytool -genkeypair -keystore signing/ashronin.jks -storepass android -keypass android \
+              -alias key -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Aafiq"
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add -f signing/ashronin.jks
+            git commit -m "Add Ash Ronin signing key [skip ci]"
+            git push
+          fi
+          cp signing/ashronin.jks $HOME/key.jks
+
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
 
@@ -22,8 +38,6 @@ jobs:
           T=$HOME/.local/share/godot/export_templates/4.3.stable
           mkdir -p $T $HOME/.config/godot
           unzip -q Godot_v4.3-stable_export_templates.tpz && mv templates/* $T/
-          keytool -genkeypair -keystore $HOME/key.jks -storepass android -keypass android \
-            -alias key -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Debug"
           printf '[gd_resource type="EditorSettings" format=3]\n[resource]\nexport/android/java_sdk_path = "%s"\nexport/android/android_sdk_path = "%s"\n' "$JAVA_HOME" "$ANDROID_HOME" > $HOME/.config/godot/editor_settings-4.3.tres
 
       - name: Game
@@ -77,6 +91,8 @@ jobs:
           package/unique_name="com.aafiq.ashronin"
           package/name="Ash Ronin"
           package/signed=true
+          version/code=${{ github.run_number }}
+          version/name="1.${{ github.run_number }}"
           screen/immersive_mode=true
           EOF
           cat > main.gd <<'EOF'
@@ -126,6 +142,12 @@ jobs:
           var lasttap = 0.0
           var swapped = false
           var flash = 0.0
+          var pieces = []
+          var stains = []
+          var stop = 0.0
+          var hits = 0
+          var hitt = 0.0
+          var land = 0.0
           var amb
 
           func _ready():
@@ -223,6 +245,9 @@ jobs:
               foes.clear()
               shots.clear()
               parts.clear()
+              pieces.clear()
+              stains.clear()
+              hits = 0
               waves = []
               for i in 4 + level * 2:
                   waves.append(220 + i * 170)
@@ -237,7 +262,7 @@ jobs:
               var f = FOES[kind]
               var hp = f[1] * (1.0 + level * 0.3)
               foes.append({"k": kind, "x": x, "y": G, "vy": 0.0, "face": -1, "hp": hp, "max": hp,
-                  "wind": 0.0, "cool": 1.0, "flash": 0.0, "spec": 3.0, "rage": false})
+                  "wind": 0.0, "cool": 1.0, "flash": 0.0, "spec": 3.0, "rage": false, "armless": false})
               if kind >= 3:
                   say(f[0] + ("  !! SURPRISE !!" if kind == 4 else ""))
 
@@ -250,22 +275,57 @@ jobs:
                   if parts.size() < 90:
                       parts.append([x, y, randf_range(-70, 70), randf_range(-110, 20), 0.5, col])
 
+          func blood(x, y, dir, n):
+              if opt("blood") == 0:
+                  burst(x, y, Color(1, 0.8, 0.3), 5)
+                  return
+              for i in n:
+                  if parts.size() < 110:
+                      parts.append([x, y, dir * randf_range(10, 120), randf_range(-130, 10), randf_range(0.3, 0.8), Color(randf_range(0.5, 0.8), 0.0, 0.02)])
+
+          # kind: 0 upper body, 1 legs, 2 arm
+          func piece(f, kind, vx, vy):
+              if pieces.size() < 18:
+                  pieces.append([f.x, f.y - [16, 6, 16][kind] * FOES[f.k][4], vx, vy, 0.0, randf_range(-9, 9), kind, FOES[f.k][4], 4.0])
+
+          func gore(f):
+              blood(f.x, f.y - 14 * FOES[f.k][4], p.face, 26)
+              stop = 0.09
+              if opt("blood") == 1 and weapon != 1:
+                  piece(f, 0, p.face * randf_range(30, 80), -130.0)
+                  piece(f, 1, p.face * 10.0, -40.0)
+                  piece(f, 2, -p.face * 50.0, -110.0)
+              else:
+                  piece(f, 0, p.face * 110.0, -100.0)
+
           func hit_foe(f, dmg):
               f.hp -= dmg
               f.flash = 0.12
               f.x += p.face * (7.0 if f.k < 3 else 2.0)
               p.en = min(p.en + 5.0, 100.0)
               shake = 0.12
-              burst(f.x, f.y - 16, Color(1, 0.8, 0.3), 6)
+              stop = max(stop, 0.045)
+              hits += 1
+              hitt = 2.0
+              blood(f.x, f.y - 15 * FOES[f.k][4], p.face, 7)
+              if opt("blood") == 1 and weapon != 1 and f.k < 3 and f.hp > 0 and f.hp < f.max * 0.5 and not f.armless and randf() < 0.35:
+                  f.armless = true
+                  piece(f, 2, p.face * 60.0, -120.0)
+                  blood(f.x, f.y - 18, p.face, 14)
               play("hit")
 
           func hurt(dmg):
+              if p.dash > 0 and slow <= 0:
+                  slow = 1.2
+                  p.en = min(p.en + 20.0, 100.0)
+                  say("PERFECT DODGE!")
               if p.inv > 0:
                   return
               p.hp -= dmg
               p.inv = 0.6
               shake = 0.3
-              burst(p.x, p.y - 14, Color(0.9, 0.1, 0.1), 8)
+              hits = 0
+              blood(p.x, p.y - 14, -p.face, 10)
               play("hit")
               if p.hp <= 0:
                   state = "dead"
@@ -379,6 +439,8 @@ jobs:
                       p.vy = 0.0
                       p.jumps = 0
               if p.y >= G:
+                  if old < G - 2:
+                      land = 0.15
                   p.y = G
                   p.vy = 0.0
                   p.jumps = 0
@@ -391,7 +453,7 @@ jobs:
                   var d = FOES[f.k]
                   f.flash = max(f.flash - dt, 0.0)
                   if f.hp <= 0:
-                      burst(f.x, f.y - 14, Color(0.6, 0.6, 0.7), 20)
+                      gore(f)
                       var gain = 80 if f.k >= 3 else 8
                       save.set_value("xp", str(hero), save.get_value("xp", str(hero), 0) + gain)
                       p.hp = min(p.hp + (35 if f.k >= 3 else 3), p.max)
@@ -447,7 +509,7 @@ jobs:
                       if f.wind <= 0:
                           f.cool = 0.6 if f.rage else 1.2
                           if abs(p.x - f.x) < reach + 8 and abs(p.y - f.y) < 26 * d[4]:
-                              hurt(d[2])
+                              hurt(d[2] * (0.6 if f.armless else 1.0))
                   elif abs(dx) > reach:
                       if abs(dx) < 200:
                           f.x += f.face * d[3] * (1.4 if f.rage else 1.0) * dt
@@ -465,7 +527,13 @@ jobs:
           func _process(delta: float):
               var dt = min(delta, 0.033)
               t += dt
-              if state == "play":
+              hitt -= dt
+              land = max(land - dt, 0.0)
+              if hitt <= 0:
+                  hits = 0
+              if stop > 0:
+                  stop -= dt
+              elif state == "play":
                   msgt -= dt
                   shake = max(shake - dt, 0.0)
                   slow = max(slow - dt, 0.0)
@@ -505,8 +573,26 @@ jobs:
                       q[1] += q[3] * wdt
                       q[3] += 300.0 * wdt
                       q[4] -= wdt
+                      if q[1] >= G and q[5].r > q[5].g * 3.0:
+                          stains.append(q[0])
+                          if stains.size() > 45:
+                              stains.pop_front()
+                          q[4] = 0.0
                       if q[4] <= 0:
                           parts.erase(q)
+                  for b in pieces.duplicate():
+                      b[3] += 420.0 * wdt
+                      b[0] += b[2] * wdt
+                      b[1] += b[3] * wdt
+                      b[4] += b[5] * wdt
+                      b[8] -= wdt
+                      if b[1] > G - 2:
+                          b[1] = G - 2
+                          b[3] *= -0.3
+                          b[2] *= 0.7
+                          b[5] *= 0.6
+                      if b[8] <= 0:
+                          pieces.erase(b)
                   cam = lerp(cam, max(p.x - 130.0, 0.0), min(dt * 8.0, 1.0))
               queue_redraw()
 
@@ -529,6 +615,8 @@ jobs:
                       elif row == 2:
                           save.set_value("s", "amb", 1 - opt("amb"))
                       elif row == 3:
+                          save.set_value("s", "blood", 1 - opt("blood"))
+                      elif row == 4:
                           state = "menu"
                       save.save("user://save.cfg")
                       apply()
@@ -574,32 +662,52 @@ jobs:
               draw_polyline(PackedVector2Array([a, mid, b]), col, width)
 
           # faceless fighter: hood, one glowing slit, scarf, two-part limbs
-          func figure(x, y, face, size, body, trim, phase, air, swing, wpn):
+          func joint(a, b, l1, l2, side):
+              var v = b - a
+              var d = clamp(v.length(), 0.1, l1 + l2 - 0.1)
+              var k = acos(clamp((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d), -1.0, 1.0))
+              return a + Vector2.from_angle(v.angle() + k * side) * l1
+
+          func figure(x, y, face, size, body, trim, phase, air, swing, wpn, combo = 0, armless = false, crouch = 0.0):
               draw_set_transform(Vector2(round(x - cam), round(y)), 0.0, Vector2(face * size, size))
+              var run = phase != 0.0
               var s = sin(phase)
-              var bob = abs(cos(phase)) if s != 0 else sin(t * 3.0) * 0.6
-              var hip = Vector2(0, -10 - bob)
-              var neck = hip + Vector2(1 + swing * 2, -9)
+              var bob = abs(cos(phase)) * 1.5 if run else sin(t * 2.5) * 0.5
+              var prog = 1.0 - swing if swing > 0 else 0.0
+              var drive = sin(prog * PI)
+              var hip = Vector2(drive * 3.0, -11 - bob + crouch * 4.0 + drive)
+              var lean = (3.0 if run else 0.8) + drive * 3.0 - (2.0 if swing > 0.75 else 0.0)
+              var neck = hip + Vector2(lean, -9)
               for side in [-1, 1]:
-                  var foot = Vector2(s * side * 6, -max(0.0, cos(phase) * side) * 4)
+                  var ph = phase + (0.0 if side > 0 else PI)
+                  var foot = Vector2(cos(ph) * 7.0, -max(0.0, -sin(ph)) * 5.0) if run else Vector2(side * 4 + drive * side * 2, 0)
                   if air:
-                      foot = Vector2(side * 4, -3 - side)
-                  limb(hip, (hip + foot) * 0.5 + Vector2(2.5, 0), foot, body.darkened(0.2), 2.5)
-              limb(neck, neck + Vector2(-5 - s, 1), neck + Vector2(-11, 3 + sin(t * 9.0) * 2), trim, 2.0)
-              limb(hip, (hip + neck) * 0.5, neck, body, 5.0)
+                      foot = Vector2(side * 4 - 1, -4 - side * 2)
+                  var col = body.darkened(0.3) if side < 0 else body
+                  limb(hip, joint(hip, foot, 6.0, 6.0, -1.0), foot, col, 2.6)
+              var tail = neck + Vector2(-6 - (4 if run else 0), 2 + sin(t * 9.0) * 1.5)
+              limb(neck, tail, tail + Vector2(-5, sin(t * 11.0) * 2.0), trim, 2.0)
+              var off = neck + Vector2(-2 - s * 4.0, 7)
+              limb(neck + Vector2(0, 1), joint(neck, off, 5.0, 5.0, 1.0), off, body.darkened(0.3), 2.0)
+              limb(hip, (hip + neck) * 0.5 + Vector2(0.5, 0), neck, body, 5.0)
               draw_circle(neck + Vector2(1, -4), 4.0, body)
               rect(neck.x + 2, neck.y - 5, 3, 1, trim.lightened(0.4))
-              var ang = lerp(2.0, -1.6, swing) if swing > 0 else 0.9 + s * 0.3
-              var hand = neck + Vector2(3, 3) + Vector2.from_angle(ang) * 6
-              limb(neck + Vector2(0, 1), neck + Vector2(0, 6), hand, body.lightened(0.15), 2.0)
-              if wpn == 0:
-                  draw_line(hand, hand + Vector2.from_angle(ang - 0.5) * 16, Color(0.85, 0.9, 1), 1.5)
-              elif wpn == 2:
-                  draw_line(hand, hand + Vector2.from_angle(ang - 0.4) * 11, Color(0.7, 0.7, 0.75), 3.0)
+              var arcs = [[-2.3, 1.2], [1.6, -1.8], [-3.0, 0.3]][combo]
+              var ang = lerp(arcs[0], arcs[1], ease(prog, 0.35)) if swing > 0 else 1.1 + s * 0.4
+              var hand = neck + Vector2(1, 3) + Vector2.from_angle(ang) * (7.0 + (drive * 4.0 if combo == 2 else 0.0))
+              if armless:
+                  draw_circle(neck + Vector2(1, 2), 1.8, Color(0.55, 0, 0))
               else:
-                  draw_circle(hand, 2.5, trim)
-              if swing > 0.2:
-                  draw_arc(neck + Vector2(3, 3), 19 if wpn == 0 else 14, ang - 0.5, 1.4, 8, Color(1, 1, 1, swing * 0.7), 2.0)
+                  limb(neck + Vector2(0, 1), joint(neck, hand, 5.0, 5.0, 1.0), hand, body.lightened(0.15), 2.2)
+                  if wpn == 0:
+                      draw_line(hand, hand + Vector2.from_angle(ang - 0.4) * 17, Color(0.85, 0.9, 1), 1.5)
+                  elif wpn == 2:
+                      draw_line(hand, hand + Vector2.from_angle(ang - 0.3) * 12, Color(0.7, 0.7, 0.75), 3.0)
+                  else:
+                      draw_circle(hand, 2.5, trim)
+              if swing > 0.25:
+                  var from = lerp(arcs[0], ang, 0.35)
+                  draw_arc(neck + Vector2(2, 3), 20 if wpn == 0 else 15, min(from, ang), max(from, ang), 10, Color(1, 1, 1, swing * 0.8), 2.5)
               draw_set_transform(Vector2.ZERO)
 
           func _draw():
@@ -622,8 +730,8 @@ jobs:
                   return
               if state == "settings":
                   var rows = ["RESOLUTION: " + ["PIXEL", "MEDIUM", "SHARP"][opt("res")], "SFX: " + ["OFF", "ON"][opt("sfx")],
-                      "WAR AMBIENCE: " + ["OFF", "ON"][opt("amb")], "BACK"]
-                  for i in 4:
+                      "WAR AMBIENCE: " + ["OFF", "ON"][opt("amb")], "BLOOD: " + ["OFF", "ON"][opt("blood")], "BACK"]
+                  for i in 5:
                       rect(70, 42 + i * 28, 180, 22, Color(0, 0, 0, 0.6))
                       text(rows[i], 80, 57 + i * 28, 10)
                   return
@@ -638,8 +746,25 @@ jobs:
                       body = Color.WHITE
                   elif f.wind > 0:
                       body = Color(0.8, 0.15, 0.1)
-                  figure(f.x, f.y, f.face, FOES[f.k][4], body, Color(0.7, 0.3, 0.9), t * 8.0 if f.wind <= 0 else 0.0, f.y < G, 0.0, 2 if f.k > 1 else 1)
+                  figure(f.x, f.y, f.face, FOES[f.k][4], body, Color(0.7, 0.3, 0.9), t * 8.0 if f.wind <= 0 else 0.0, f.y < G, clamp(f.wind * 2.5, 0.0, 1.0), 2 if f.k > 1 else 1, 0, f.armless)
                   rect(f.x - cam - 9, f.y - 28 * FOES[f.k][4] - 5, 18 * f.hp / f.max, 2, Color(0.9, 0.2, 0.2))
+              for x in stains:
+                  rect(x - cam, G, 3, 1, Color(0.4, 0, 0))
+              for b in pieces:
+                  draw_set_transform(Vector2(b[0] - cam, b[1]), b[4], Vector2(b[7], b[7]))
+                  var col = Color(0.27, 0.27, 0.33, min(b[8], 1.0))
+                  var wound = Color(0.6, 0.0, 0.02, min(b[8], 1.0))
+                  if b[6] == 0:
+                      draw_line(Vector2(0, 5), Vector2(0, -4), col, 5.0)
+                      draw_circle(Vector2(0, -7), 4.0, col)
+                      rect(-3, 5, 6, 2, wound)
+                  elif b[6] == 1:
+                      limb(Vector2(-4, 6), Vector2(0, -4), Vector2(4, 6), col, 2.6)
+                      rect(-3, -6, 6, 2, wound)
+                  else:
+                      limb(Vector2(-5, 0), Vector2(0, 2), Vector2(5, 0), col, 2.2)
+                      draw_circle(Vector2(-5, 0), 1.6, wound)
+                  draw_set_transform(Vector2.ZERO)
               var w = WEAPONS[weapon]
               if p.inv <= 0 or int(t * 20) % 2 == 0:
                   var moving = abs(p.vx) > 5
@@ -647,7 +772,7 @@ jobs:
                       for i in 3:
                           rect(p.x - cam - p.face * (8 + i * 7), p.y - 20, 5, 16, Color(HEROES[hero][4], 0.4 - i * 0.1))
                   figure(p.x, p.y, p.face, 1.0, Color(0.06, 0.06, 0.08), HEROES[hero][4], t * 13.0 if moving else 0.0,
-                      p.vy != 0, p.atk / w[3], weapon)
+                      p.vy != 0, p.atk / w[3], weapon, p.combo, false, land / 0.15)
               for s in shots:
                   var c = Vector2(s[0] - cam, s[1])
                   var col = s[8]
@@ -678,6 +803,8 @@ jobs:
               if stick >= 0:
                   draw_arc(origin, 16, 0, TAU, 20, Color(1, 1, 1, 0.3), 2.0)
                   draw_circle(origin + Vector2(stickx * 12, 0), 7, Color(1, 1, 1, 0.3))
+              if hits > 1:
+                  text("%d HITS" % hits, 250, 40, 10, Color(1, 0.6, 0.2))
               if msgt > 0:
                   text(msg, 100, 52, 10, Color(1, 0.85, 0.3))
               if state != "play":
