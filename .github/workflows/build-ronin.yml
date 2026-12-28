@@ -105,13 +105,17 @@ jobs:
               ["BORO", 140, 14, 68, Color(1.0, 0.65, 0.1), 1, "QUAKE"],
               ["NILA", 80, 11, 105, Color(0.2, 0.85, 0.9), 2, "WHIRL"]]
           # name, range, damage, swing time
-          const WEAPONS = [["SWORD", 26, 1.0, 0.28], ["FIST", 17, 0.7, 0.16], ["MACHETE", 23, 1.45, 0.38]]
+          const WEAPONS = [["SWORD", 26, 1.0, 0.28], ["FIST", 17, 0.7, 0.16], ["MACHETE", 23, 1.45, 0.38],
+              ["KATANA", 31, 1.15, 0.26], ["KUSARI", 48, 0.85, 0.36], ["NUNCHAKU", 24, 0.6, 0.12], ["SHURIKEN", 0, 0.55, 0.3]]
+          const SHARP = [0, 2, 3, 4]
+          const BOSS = [3, 6, 7, 8, 4, 5]
           # name, hp, damage, speed, size
           const FOES = [["Husk", 30, 8, 35, 1.0], ["Stalker", 22, 7, 62, 0.85], ["Brute", 75, 16, 24, 1.35],
-              ["IRON WARDEN", 260, 18, 30, 1.8], ["THE MIMIC", 220, 14, 75, 1.2], ["ASH KING", 520, 22, 48, 2.0]]
-          const STORY = ["Chai-er rajje surjo nibhe geche.\nTumi mukhhin ek joddha.\nProthom shil: Iron Warden-er kache.",
-              "Warden porajito.\nPurono jongole keu tomake\nonusoron korche...",
-              "Shesh durgo.\nAsh King tomar mukh churi korechilo.\nFeriye nao."]
+              ["IRON WARDEN", 260, 18, 30, 1.8], ["THE MIMIC", 220, 14, 75, 1.2], ["ASH KING", 520, 22, 48, 2.0],
+              ["CRIMSON ONI", 340, 20, 36, 1.9], ["BONE WEAVER", 300, 16, 44, 1.5], ["STORM MONK", 360, 18, 66, 1.4]]
+          const STORY = ["Chai-er rajje surjo nibhe geche.\nTumi mukhhin ek joddha.",
+              "Lal pahar e Oni jege uthche.\nTar shing bhango.", "Harer jongole Weaver-er jaal.\nSabdhane paa felo.",
+              "Jhorer mondir.\nMonk bidyut daake.", "Ayna-r shohor.\nMimic tomar rup niyeche.", "Shesh durgo.\nTomar mukh feriye nao."]
 
           var state = "menu"
           var level = 0
@@ -136,7 +140,9 @@ jobs:
           var voices = []
           var sounds = {}
           var t = 0.0
-          var buttons = {"atk": Vector2(262, 154), "jump": Vector2(300, 138), "power": Vector2(292, 100)}
+          var buttons = {"left": Vector2(24, 154), "right": Vector2(66, 154), "atk": Vector2(262, 154), "jump": Vector2(300, 138),
+              "power": Vector2(294, 98), "dash": Vector2(224, 160), "w0": Vector2(236, 16), "w1": Vector2(266, 16), "w2": Vector2(298, 16)}
+          var cine = {}
           var stick = -1
           var origin = Vector2.ZERO
           var stickx = 0
@@ -237,12 +243,19 @@ jobs:
           func rank():
               return 1 + int(sqrt(save.get_value("xp", str(hero), 0) / 80.0))
 
+          func slot(i):
+              return opt("slot%d" % i, [HEROES[hero][5], 3, 6][i])
+
+          func unlocked():
+              return min(3 + rank(), WEAPONS.size())
+
           func start_level():
               var h = HEROES[hero]
               var hp = h[1] + (rank() - 1) * 12
-              weapon = h[5]
+              weapon = slot(0)
+              cine = {}
               p = {"x": 30.0, "y": G, "vx": 0.0, "vy": 0.0, "face": 1, "hp": hp, "max": hp, "en": 50.0,
-                  "rush": 0.0, "tick": 0.0, "rdmg": 0.0, "wide": 0.0, "atk": 0.0, "combo": 0, "chain": 0.0, "dash": 0.0, "cool": 0.0, "inv": 0.0, "jumps": 0}
+                  "dive": false, "rush": 0.0, "tick": 0.0, "rdmg": 0.0, "wide": 0.0, "atk": 0.0, "combo": 0, "chain": 0.0, "dash": 0.0, "cool": 0.0, "inv": 0.0, "jumps": 0}
               foes.clear()
               shots.clear()
               parts.clear()
@@ -250,10 +263,10 @@ jobs:
               stains.clear()
               hits = 0
               waves = []
-              for i in 4 + level * 2:
+              for i in min(4 + level, 8):
                   waves.append(220 + i * 170)
               plats = []
-              for i in 5 + level * 2:
+              for i in min(5 + level, 9):
                   plats.append(Rect2(260 + i * 160, 112 - (i % 3) * 8, 46, 5))
               arena = -1.0
               boss_done = false
@@ -261,9 +274,9 @@ jobs:
 
           func spawn(kind, x):
               var f = FOES[kind]
-              var hp = f[1] * (1.0 + level * 0.3)
+              var hp = f[1] * (1.0 + level * 0.2)
               foes.append({"k": kind, "x": x, "y": G, "vy": 0.0, "face": -1, "hp": hp, "max": hp,
-                  "wind": 0.0, "cool": 1.0, "flash": 0.0, "spec": 3.0, "rage": false, "armless": false})
+                  "wind": 0.0, "cool": 1.0, "flash": 0.0, "spec": 3.0, "rage": false, "armless": false, "boss": false, "held": false, "charge": 0.0})
               if kind >= 3:
                   say(f[0] + ("  !! SURPRISE !!" if kind == 4 else ""))
 
@@ -292,7 +305,7 @@ jobs:
           func gore(f):
               blood(f.x, f.y - 14 * FOES[f.k][4], p.face, 26)
               stop = 0.09
-              if opt("blood") == 1 and weapon != 1:
+              if opt("blood") == 1 and weapon in SHARP:
                   piece(f, 0, p.face * randf_range(30, 80), -130.0)
                   piece(f, 1, p.face * 10.0, -40.0)
                   piece(f, 2, -p.face * 50.0, -110.0)
@@ -309,17 +322,18 @@ jobs:
               hits += 1
               hitt = 2.0
               blood(f.x, f.y - 15 * FOES[f.k][4], p.face, 7)
-              if opt("blood") == 1 and weapon != 1 and f.k < 3 and f.hp > 0 and f.hp < f.max * 0.5 and not f.armless and randf() < 0.35:
+              if opt("blood") == 1 and weapon in SHARP and f.k < 3 and f.hp > 0 and f.hp < f.max * 0.5 and not f.armless and randf() < 0.35:
                   f.armless = true
                   piece(f, 2, p.face * 60.0, -120.0)
                   blood(f.x, f.y - 18, p.face, 14)
               play("hit")
 
           func hurt(dmg):
-              if p.dash > 0 and slow <= 0:
-                  slow = 1.2
-                  p.en = min(p.en + 20.0, 100.0)
-                  say("PERFECT DODGE!")
+              if p.dash > 0 and cine.is_empty():
+                  for f in foes:
+                      if abs(f.x - p.x) < 80:
+                          start_cine(f)
+                          return
               if p.inv > 0:
                   return
               p.hp -= dmg
@@ -339,6 +353,27 @@ jobs:
           func power_up():
               var col = HEROES[hero][4]
               var dmg = (HEROES[hero][2] + rank() * 3) * 1.0
+              if p.en >= 25 and p.en < 100 and p.y < G - 4:
+                  p.en -= 25
+                  p.vy = 420.0
+                  p.dive = true
+                  p.inv = 0.8
+                  play("ult")
+                  say(["METEOR FANG!", "EARTH HAMMER!", "FALLING LOTUS!"][hero])
+                  return
+              if p.en >= 25 and p.en < 100 and p.cool > 0.25:
+                  p.en -= 25
+                  for f in foes:
+                      var dx = (f.x - p.x) * p.face
+                      if dx > -10 and dx < 120:
+                          hit_foe(f, dmg * 2.0)
+                  for i in 6:
+                      shoot(p.x + p.face * i * 20, p.y - 14, 0.0, true, 0.0, 0.25, 18, 3, col, 0)
+                  p.x += p.face * 110
+                  p.inv = 0.5
+                  play("ult")
+                  say(["FLASH CUT!", "BULL RUSH!", "GHOST STEP!"][hero])
+                  return
               if p.en >= 100:
                   p.en = 0.0
                   p.rush = 1.3
@@ -384,6 +419,44 @@ jobs:
               else:
                   say("Power kom")
 
+          func start_cine(f):
+              cine = {"f": f, "t": 1.8, "n": 0.45}
+              f.held = true
+              f.wind = 0.0
+              p.inv = 2.4
+              p.dash = 0.0
+              p.en = min(p.en + 20.0, 100.0)
+              play("ult")
+              say(["SHADOW EXECUTION", "TITAN UPPERCUT", "STAR RAIN"][hero])
+
+          func run_cine(dt):
+              var f = cine.f
+              cine.t -= dt
+              cine.n -= dt
+              f.y = move_toward(f.y, G - 55, 120.0 * dt)
+              p.y = move_toward(p.y, f.y + 4, 110.0 * dt)
+              p.atk = max(p.atk - dt * 0.8, 0.0)
+              if cine.n <= 0 and cine.t > 0.3:
+                  cine.n = 0.28
+                  var side = 1 if int(cine.t * 3.5) % 2 == 0 else -1
+                  p.x = f.x - side * 16
+                  p.face = side
+                  p.atk = WEAPONS[weapon][3]
+                  p.combo = (p.combo + 1) % 3
+                  blood(f.x, f.y - 14, side, 9)
+                  play("hit")
+                  shake = 0.15
+                  if hero == 2:
+                      shoot(f.x - side * 60, f.y - 40, side * 240.0, true, 0.0, 0.3, 7, 7, HEROES[hero][4], 4)
+              if cine.t <= 0:
+                  f.held = false
+                  f.vy = 250.0
+                  p.y = G
+                  p.atk = 0.0
+                  cine = {}
+                  hit_foe(f, f.max if f.k < 3 else f.max * 0.15)
+                  shake = 0.5
+
           func act(b):
               if b == "jump" and p.jumps < 2:
                   p.vy = -190.0
@@ -400,6 +473,10 @@ jobs:
                   p.atk = w[3]
                   p.chain = w[3] + 0.4
                   play("swing")
+                  if weapon == 6:
+                      for d in [-5, 5]:
+                          shoot(p.x, p.y - 14 + d, p.face * 260.0, true, (HEROES[hero][2] + rank() * 2) * w[2], 0.8, 6, 6, Color(0.85, 0.9, 1), 4)
+                      return
                   var dmg = (HEROES[hero][2] + rank() * 2) * w[2] * (1.8 if p.combo == 2 else 1.0)
                   for f in foes:
                       var dx = (f.x - p.x) * p.face
@@ -407,12 +484,12 @@ jobs:
                           hit_foe(f, dmg)
               elif b == "power":
                   power_up()
-              elif b == "swap":
-                  weapon = (weapon + 1) % 3
+              elif b in ["w0", "w1", "w2"]:
+                  weapon = slot(int(b.substr(1)))
                   say(WEAPONS[weapon][0])
 
           func update_player(dt):
-              var dir = stickx
+              var dir = int("right" in fingers.values()) - int("left" in fingers.values())
               if p.rush > 0:
                   p.rush -= dt
                   p.tick -= dt
@@ -442,6 +519,12 @@ jobs:
               if p.y >= G:
                   if old < G - 2:
                       land = 0.15
+                  if p.dive:
+                      p.dive = false
+                      shake = 0.4
+                      play("quake")
+                      for d in [-1, 1]:
+                          shoot(p.x, G - 8, d * 170.0, true, (HEROES[hero][2] + rank() * 3) * 2.5, 0.6, 20, 18, HEROES[hero][4], 0)
                   p.y = G
                   p.vy = 0.0
                   p.jumps = 0
@@ -452,6 +535,8 @@ jobs:
           func update_foes(dt):
               for f in foes.duplicate():
                   var d = FOES[f.k]
+                  if f.held and f.hp > 0:
+                      continue
                   f.flash = max(f.flash - dt, 0.0)
                   if f.hp <= 0:
                       gore(f)
@@ -459,7 +544,7 @@ jobs:
                       save.set_value("xp", str(hero), save.get_value("xp", str(hero), 0) + gain)
                       p.hp = min(p.hp + (35 if f.k >= 3 else 3), p.max)
                       foes.erase(f)
-                      if f.k == 3 or f.k == 5:
+                      if f.boss:
                           finish_level()
                           return
                       elif f.k == 4:
@@ -485,6 +570,17 @@ jobs:
                               burst(f.x, f.y - 14, Color(0.7, 0.2, 1), 14)
                               for h in [6, 18, 36]:
                                   shoot(f.x, f.y - h, (1 if p.x > f.x else -1) * (70.0 + h * 2), false, 9, 2.5, 7, 7, Color(0.8, 0.3, 1), 2)
+                          elif f.k == 6:
+                              f.charge = 0.7
+                              play("quake")
+                          elif f.k == 7:
+                              play("orb")
+                              for i in 5:
+                                  shoot(p.x - 60 + i * 30, G - 9, 0.0, false, 12, 1.5, 14, 14, Color(0.85, 0.9, 0.8), 3)
+                          elif f.k == 8:
+                              play("ult")
+                              for i in 3:
+                                  shoot(p.x - 36 + i * 36, G - 80, 0.0, false, 20, 1.1, 6, 160, Color(0.4, 0.8, 1), 3)
                           else:
                               play("fire")
                               if randi() % 2 == 0:
@@ -505,6 +601,11 @@ jobs:
                           if p.y >= G and abs(dx) < 70:
                               hurt(d[2])
                   var reach = 18 * d[4]
+                  if f.charge > 0:
+                      f.charge -= dt
+                      f.x += f.face * 170.0 * dt
+                      if abs(p.x - f.x) < reach and p.y > G - 30:
+                          hurt(d[2])
                   if f.wind > 0:
                       f.wind -= dt
                       if f.wind <= 0:
@@ -520,7 +621,7 @@ jobs:
           func finish_level():
               save.save("user://save.cfg")
               level += 1
-              if level >= 3:
+              if level >= 6:
                   state = "win"
               else:
                   start_level()
@@ -534,6 +635,22 @@ jobs:
                   hits = 0
               if stop > 0:
                   stop -= dt
+              elif state == "play" and not cine.is_empty():
+                  msgt -= dt
+                  shake = max(shake - dt, 0.0)
+                  run_cine(dt)
+                  for q in parts.duplicate():
+                      q[0] += q[2] * dt * 0.25
+                      q[1] += q[3] * dt * 0.25
+                      q[4] -= dt * 0.25
+                      if q[4] <= 0:
+                          parts.erase(q)
+                  for sh in shots.duplicate():
+                      if sh[3]:
+                          sh[0] += sh[2] * dt
+                          sh[5] -= dt
+                          if sh[5] <= 0:
+                              shots.erase(sh)
               elif state == "play":
                   msgt -= dt
                   shake = max(shake - dt, 0.0)
@@ -545,20 +662,21 @@ jobs:
                       var x = waves.pop_front()
                       for i in 1 + randi() % (2 + level):
                           spawn(randi() % (2 if level == 0 else 3), x + 40 + i * 24)
-                      if level == 1 and waves.size() == 3:
+                      if (level == 1 or level == 3) and waves.size() == 2:
                           arena = p.x
                           spawn(4, p.x + 90)
                   if waves.is_empty() and foes.is_empty() and not boss_done:
                       boss_done = true
                       arena = p.x + 60
-                      spawn(5 if level == 2 else 3, arena + 90)
+                      spawn(BOSS[level], arena + 90)
+                      foes.back().boss = true
                   update_foes(wdt)
                   if state == "play":
                       for s in shots.duplicate():
                           var sdt = dt if s[3] else wdt
                           s[0] += s[2] * sdt
                           s[5] -= sdt
-                          if s[3]:
+                          if s[3] and s[4] > 0:
                               for f in foes:
                                   if abs(f.x - s[0]) < 8 + s[6] / 2.0 and not f in s[10]:
                                       s[10].append(f)
@@ -601,26 +719,30 @@ jobs:
               if e is InputEventScreenTouch and e.pressed:
                   var q = e.position
                   if state == "menu":
-                      if q.y > 148:
-                          state = "settings"
+                      if q.y > 150:
+                          state = "help" if q.x < 107 else ("loadout" if q.x < 214 else "settings")
                       elif q.y > 55:
                           hero = clampi(int(q.x / 107), 0, 2)
                           level = 0
                           start_level()
+                  elif state == "help":
+                      state = "menu"
+                  elif state == "loadout":
+                      if q.y > 140:
+                          state = "menu"
+                      elif q.y > 60:
+                          var i = clampi(int(q.x / 107), 0, 2)
+                          save.set_value("s", "slot%d" % i, (slot(i) + 1) % unlocked())
+                          save.save("user://save.cfg")
                   elif state == "settings":
                       var row = int((q.y - 40) / 28)
-                      if row == 0:
-                          save.set_value("s", "res", (opt("res") + 1) % 3)
-                      elif row == 1:
-                          save.set_value("s", "sfx", 1 - opt("sfx"))
-                      elif row == 2:
-                          save.set_value("s", "amb", 1 - opt("amb"))
-                      elif row == 3:
-                          save.set_value("s", "blood", 1 - opt("blood"))
+                      if row >= 0 and row < 4:
+                          var k = ["res", "sfx", "amb", "blood"][row]
+                          save.set_value("s", k, (opt(k) + 1) % (3 if row == 0 else 2))
+                          save.save("user://save.cfg")
+                          apply()
                       elif row == 4:
                           state = "menu"
-                      save.save("user://save.cfg")
-                      apply()
                   elif state == "story":
                       state = "play"
                   elif state == "dead":
@@ -628,28 +750,27 @@ jobs:
                       start_level()
                   elif state == "win":
                       state = "menu"
-                  elif q.x < 160:
-                      stick = e.index
-                      origin = q
-                      swapped = false
-                      if t - lasttap < 0.28:
-                          act("dash")
-                      lasttap = t
                   else:
-                      act(button_at(q))
-              elif e is InputEventScreenTouch and e.index == stick:
-                  stick = -1
-                  stickx = 0
-              elif e is InputEventScreenDrag and e.index == stick and state == "play":
-                  var d = e.position - origin
-                  stickx = 0 if abs(d.x) < 8 else int(sign(d.x))
-                  if d.y > 28 and not swapped:
-                      swapped = true
-                      act("swap")
+                      var b = button_at(q)
+                      fingers[e.index] = b
+                      if b in ["left", "right"]:
+                          if t - lasttap < 0.25 and origin.x == (1 if b == "right" else -1):
+                              p.face = int(origin.x)
+                              act("dash")
+                          lasttap = t
+                          origin.x = 1 if b == "right" else -1
+                      elif cine.is_empty():
+                          act(b)
+              elif e is InputEventScreenTouch:
+                  fingers.erase(e.index)
+              elif e is InputEventScreenDrag and fingers.get(e.index, "") in ["left", "right"]:
+                  var b = button_at(e.position)
+                  if b in ["left", "right"]:
+                      fingers[e.index] = b
 
           func button_at(pos):
               for k in buttons:
-                  if pos.distance_to(buttons[k]) < 22:
+                  if pos.distance_to(buttons[k]) < (15 if k.begins_with("w") else 22):
                       return k
               return ""
 
@@ -700,7 +821,21 @@ jobs:
                   draw_circle(neck + Vector2(1, 2), 1.8, Color(0.55, 0, 0))
               else:
                   limb(neck + Vector2(0, 1), joint(neck, hand, 5.0, 5.0, 1.0), hand, body.lightened(0.15), 2.2)
-                  if wpn == 0:
+                  if wpn == 3:
+                      draw_line(hand, hand + Vector2.from_angle(ang - 0.35) * 21, Color(1, 1, 1), 1.0)
+                  elif wpn == 4:
+                      var tip = hand + Vector2.from_angle(ang - 0.3) * (10 + 30 * sin((1.0 - swing) * PI) * sign(swing))
+                      draw_line(hand, tip, Color(0.6, 0.6, 0.65), 1.0)
+                      draw_arc(tip, 5, -2.2, 0.6, 6, Color(0.85, 0.9, 1), 2.0)
+                  elif wpn == 5:
+                      var mid = hand + Vector2.from_angle(ang - 0.4) * 7
+                      draw_line(hand, mid, trim, 2.5)
+                      draw_line(mid, mid + Vector2.from_angle(t * 18.0) * 7, trim, 2.5)
+                  elif wpn == 6:
+                      for i in 2:
+                          var v = Vector2.from_angle(i * PI / 2 + t * 4.0) * 4
+                          draw_line(hand - v, hand + v, Color(0.85, 0.9, 1), 1.5)
+                  elif wpn == 0:
                       draw_line(hand, hand + Vector2.from_angle(ang - 0.4) * 17, Color(0.85, 0.9, 1), 1.5)
                   elif wpn == 2:
                       draw_line(hand, hand + Vector2.from_angle(ang - 0.3) * 12, Color(0.7, 0.7, 0.75), 3.0)
@@ -711,23 +846,62 @@ jobs:
                   draw_arc(neck + Vector2(2, 3), 20 if wpn == 0 else 15, min(from, ang), max(from, ang), 10, Color(1, 1, 1, swing * 0.8), 2.5)
               draw_set_transform(Vector2.ZERO)
 
+          # each boss gets its own silhouette
+          func boss_gear(f):
+              var z = FOES[f.k][4]
+              var head = Vector2(f.x - cam + f.face * 2 * z, f.y - 24 * z)
+              var mid = Vector2(f.x - cam, f.y - 14 * z)
+              if f.k == 3:
+                  draw_rect(Rect2(mid.x + f.face * 9, mid.y - 12, 6, 24), Color(0.5, 0.55, 0.65))
+                  draw_rect(Rect2(head.x - 8, head.y - 8, 16, 4), Color(0.5, 0.55, 0.65))
+              elif f.k == 4:
+                  for i in 3:
+                      draw_rect(Rect2(mid.x - 12 + randf() * 22, mid.y - 16 + i * 10, 8, 2), Color(0.8, 0.2, 1, 0.8))
+              elif f.k == 5:
+                  draw_colored_polygon(PackedVector2Array([head + Vector2(-9, -6), head + Vector2(-9, -16), head + Vector2(-4, -10), head + Vector2(0, -19), head + Vector2(4, -10), head + Vector2(9, -16), head + Vector2(9, -6)]), Color(1, 0.75, 0.1))
+              elif f.k == 6:
+                  for d in [-1, 1]:
+                      draw_line(head + Vector2(d * 5, -4), head + Vector2(d * 14, -15), Color(0.95, 0.9, 0.75), 4.0)
+                  draw_line(mid, mid + Vector2(f.face * 26, -22), Color(0.6, 0.1, 0.05), 7.0)
+              elif f.k == 7:
+                  for d in [-1, 1]:
+                      for i in 3:
+                          var k = mid + Vector2(d * (14 + i * 4), -14 + i * 7 + sin(t * 6 + i) * 3)
+                          limb(mid, k, k + Vector2(d * 5, 13), Color(0.85, 0.85, 0.75), 2.0)
+              else:
+                  draw_colored_polygon(PackedVector2Array([head + Vector2(-16, -2), head + Vector2(0, -12), head + Vector2(16, -2)]), Color(0.75, 0.65, 0.35))
+                  draw_arc(mid, 20, t * 4, t * 4 + 4.5, 16, Color(0.4, 0.8, 1), 2.0)
+
           func _draw():
-              var skies = [Color(0.12, 0.08, 0.16), Color(0.05, 0.14, 0.12), Color(0.2, 0.05, 0.05)]
-              rect(0, 0, 320, 180, skies[level % 3])
+              var skies = [Color(0.12, 0.08, 0.16), Color(0.22, 0.07, 0.05), Color(0.05, 0.14, 0.12), Color(0.06, 0.09, 0.2), Color(0.16, 0.14, 0.2), Color(0.2, 0.03, 0.03)]
+              rect(0, 0, 320, 180, skies[level % 6])
               draw_circle(Vector2(250, 36), 16, Color(0.9, 0.6, 0.4, 0.8))
               for layer in [1, 2]:
                   for i in 9:
                       var x = fposmod(i * 47.0 - cam * layer * 0.2, 420.0) - 50
                       var h = 30 + (i * 37 * layer) % 45
-                      rect(x, G - h, 22, h, skies[level % 3].lightened(0.16 - layer * 0.05))
+                      rect(x, G - h, 22, h, skies[level % 6].lightened(0.16 - layer * 0.05))
               if state == "menu":
                   text("ASH RONIN", 105, 28, 20)
-                  text("[ SETTINGS ]", 128, 168, 10)
+                  text("[ HELP ]", 30, 170, 10)
+                  text("[ WEAPONS ]", 130, 170, 10)
+                  text("[ SETTINGS ]", 230, 170, 10)
                   text("Hero beche nao", 122, 46)
                   for i in 3:
                       hero = i
                       figure(53 + i * 107 + cam, 112, 1, 2.0, Color(0.08, 0.08, 0.1), HEROES[i][4], 0.0, false, 0.0, HEROES[i][5])
                       text("%s  Lv%d\n%s" % [HEROES[i][0], rank(), HEROES[i][6]], 30 + i * 107, 130)
+                  return
+              if state == "help":
+                  text("KIVABE KHELBE\n< >  : hata (double tap = dash)\nATK : 3-hit combo\nJUMP : duibar = double jump\nDASH : shotru-r aghat-er muhurte chapo\n   = SLOW MOTION KILL\nSUPER 25 : special | hawai = dive\n   dash-er por = flash strike\nSUPER 35 : ATK combo-r majhe = rush\nSUPER full : ultimate\nUpore 3 ta slot = weapon change\n[ tap ]", 20, 16, 9)
+                  return
+              if state == "loadout":
+                  text("WEAPON SLOTS (tap = bodlao)\nUnlocked %d/7, level barle aro" % unlocked(), 60, 24, 10)
+                  for i in 3:
+                      rect(14 + i * 100, 66, 92, 66, Color(0, 0, 0, 0.6))
+                      figure(52 + i * 100 + cam, 118, 1, 1.6, Color(0.08, 0.08, 0.1), HEROES[hero][4], 0.0, false, 0.0, slot(i))
+                      text(WEAPONS[slot(i)][0], 24 + i * 100, 130, 8)
+                  text("[ BACK ]", 135, 168, 10)
                   return
               if state == "settings":
                   var rows = ["RESOLUTION: " + ["PIXEL", "MEDIUM", "SHARP"][opt("res")], "SFX: " + ["OFF", "ON"][opt("sfx")],
@@ -742,12 +916,14 @@ jobs:
               for r in plats:
                   rect(r.position.x - cam, r.position.y, r.size.x, r.size.y, Color(0.35, 0.3, 0.3))
               for f in foes:
-                  var body = Color(0.3, 0.3, 0.36) if f.k < 3 else Color(0.22, 0.1, 0.28)
+                  var body = Color(0.3, 0.3, 0.36) if f.k < 3 else [Color(0.25, 0.3, 0.4), Color(0.22, 0.1, 0.28), Color(0.1, 0.02, 0.02), Color(0.55, 0.08, 0.06), Color(0.55, 0.55, 0.48), Color(0.08, 0.2, 0.4)][f.k - 3]
                   if f.flash > 0:
                       body = Color.WHITE
                   elif f.wind > 0:
                       body = Color(0.8, 0.15, 0.1)
                   figure(f.x, f.y, f.face, FOES[f.k][4], body, Color(0.7, 0.3, 0.9), t * 8.0 if f.wind <= 0 else 0.0, f.y < G, clamp(f.wind * 2.5, 0.0, 1.0), 2 if f.k > 1 else 1, 0, f.armless)
+                  if f.k >= 3:
+                      boss_gear(f)
                   rect(f.x - cam - 9, f.y - 28 * FOES[f.k][4] - 5, 18 * f.hp / f.max, 2, Color(0.9, 0.2, 0.2))
               for x in stains:
                   rect(x - cam, G, 3, 1, Color(0.4, 0, 0))
@@ -777,7 +953,11 @@ jobs:
               for s in shots:
                   var c = Vector2(s[0] - cam, s[1])
                   var col = s[8]
-                  if s[9] == 1:
+                  if s[9] == 4:
+                      for i in 2:
+                          var v = Vector2.from_angle(t * 20.0 + i * PI / 2) * 5
+                          draw_line(c - v, c + v, col, 1.5)
+                  elif s[9] == 1:
                       draw_arc(c - Vector2(sign(s[2]) * 8, 0), s[7] / 2.0, -1.2 if s[2] > 0 else 1.9, 1.2 if s[2] > 0 else 4.3, 10, col, 4.0)
                   elif s[9] == 2:
                       draw_circle(c, s[6] / 2.0, col)
@@ -798,19 +978,27 @@ jobs:
               rect(6, 13, 80 * p.en / 100.0, 3, Color(0.3, 0.7, 1))
               text("%s Lv%d  Stage %d  %s" % [HEROES[hero][0], rank(), level + 1, w[0]], 6, 25)
               for k in buttons:
+                  if k.begins_with("w"):
+                      var n = slot(int(k.substr(1)))
+                      rect(buttons[k].x - 14, buttons[k].y - 9, 28, 18, Color(1, 0.8, 0.2, 0.55) if n == weapon else Color(1, 1, 1, 0.14))
+                      text(WEAPONS[n][0].substr(0, 4), buttons[k].x - 11, buttons[k].y + 3, 7)
+                      continue
                   var full = k == "power" and p.en >= 100
                   draw_circle(buttons[k], 17, Color(1, 0.8, 0.2, 0.6) if full else Color(1, 1, 1, 0.16))
-                  text({"atk": "ATK", "jump": "JUMP", "power": "SUPER"}[k], buttons[k].x - 12, buttons[k].y + 3, 7)
+                  text({"left": "  <", "right": "  >", "atk": "ATK", "jump": "JUMP", "power": "SUPER", "dash": "DASH"}[k], buttons[k].x - 12, buttons[k].y + 3, 7)
               if stick >= 0:
                   draw_arc(origin, 16, 0, TAU, 20, Color(1, 1, 1, 0.3), 2.0)
                   draw_circle(origin + Vector2(stickx * 12, 0), 7, Color(1, 1, 1, 0.3))
+              if not cine.is_empty():
+                  rect(0, 0, 320, 34, Color.BLACK)
+                  rect(0, 150, 320, 30, Color.BLACK)
               if hits > 1:
                   text("%d HITS" % hits, 250, 40, 10, Color(1, 0.6, 0.2))
               if msgt > 0:
                   text(msg, 100, 52, 10, Color(1, 0.85, 0.3))
               if state != "play":
                   rect(0, 40, 320, 90, Color(0, 0, 0, 0.85))
-                  var s = STORY[level % 3] if state == "story" else ("Tumi porajito.\nAbar uthe darao." if state == "dead" else "Ash King-er poton.\nTumi tomar mukh phire pele.")
+                  var s = STORY[level % 6] if state == "story" else ("Tumi porajito.\nAbar uthe darao." if state == "dead" else "Ash King-er poton.\nTumi tomar mukh phire pele.")
                   text(s + "\n\n[ tap ]", 40, 62, 10)
           EOF
 
