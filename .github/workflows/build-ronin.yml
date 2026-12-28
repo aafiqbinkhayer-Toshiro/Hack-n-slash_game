@@ -53,7 +53,7 @@ jobs:
           window/size/viewport_width=320
           window/size/viewport_height=180
           window/stretch/mode="viewport"
-          window/stretch/aspect="keep"
+          window/stretch/aspect="expand"
           window/handheld/orientation=0
           [rendering]
           renderer/rendering_method="gl_compatibility"
@@ -101,21 +101,21 @@ jobs:
 
           const G = 150.0
           # name, hp, atk, speed, scarf colour, weapon, skill
-          const HEROES = [["KAI", 100, 12, 85, Color(0.9, 0.15, 0.2), 0, "WAVE"],
-              ["BORO", 140, 14, 68, Color(1.0, 0.65, 0.1), 1, "QUAKE"],
-              ["NILA", 80, 11, 105, Color(0.2, 0.85, 0.9), 2, "WHIRL"]]
+          const HEROES = [["KAI", 100, 12, 85, Color(0.9, 0.15, 0.2), 0, "HONOO-HA"],
+              ["BORO", 140, 14, 68, Color(1.0, 0.65, 0.1), 1, "JISHIN-KEN"],
+              ["NILA", 80, 11, 105, Color(0.2, 0.85, 0.9), 2, "SENBON"]]
           # name, range, damage, swing time
-          const WEAPONS = [["SWORD", 26, 1.0, 0.28], ["FIST", 17, 0.7, 0.16], ["MACHETE", 23, 1.45, 0.38],
-              ["KATANA", 31, 1.15, 0.26], ["KUSARI", 48, 0.85, 0.36], ["NUNCHAKU", 24, 0.6, 0.12], ["SHURIKEN", 0, 0.55, 0.3]]
+          const WEAPONS = [["TSURUGI", 26, 1.0, 0.28], ["KOBUSHI", 17, 0.7, 0.16], ["NATA", 23, 1.45, 0.38],
+              ["KATANA", 31, 1.15, 0.26], ["KUSARIGAMA", 48, 0.85, 0.36], ["NUNCHAKU", 24, 0.6, 0.12], ["SHURIKEN", 0, 0.55, 0.3]]
           const SHARP = [0, 2, 3, 4]
           const BOSS = [3, 6, 7, 8, 4, 5]
           # name, hp, damage, speed, size
           const FOES = [["Husk", 30, 8, 35, 1.0], ["Stalker", 22, 7, 62, 0.85], ["Brute", 75, 16, 24, 1.35],
               ["IRON WARDEN", 260, 18, 30, 1.8], ["THE MIMIC", 220, 14, 75, 1.2], ["ASH KING", 520, 22, 48, 2.0],
               ["CRIMSON ONI", 340, 20, 36, 1.9], ["BONE WEAVER", 300, 16, 44, 1.5], ["STORM MONK", 360, 18, 66, 1.4]]
-          const STORY = ["Chai-er rajje surjo nibhe geche.\nTumi mukhhin ek joddha.",
-              "Lal pahar e Oni jege uthche.\nTar shing bhango.", "Harer jongole Weaver-er jaal.\nSabdhane paa felo.",
-              "Jhorer mondir.\nMonk bidyut daake.", "Ayna-r shohor.\nMimic tomar rup niyeche.", "Shesh durgo.\nTomar mukh feriye nao."]
+          const STORY = ["The sun has died over the Land of Ash.\nYou are a faceless warrior.",
+              "An Oni wakes on the Red Mountain.\nBreak its horns.", "The Weaver's webs fill the Bone Forest.\nWatch your step.",
+              "At the Storm Temple,\na monk calls down lightning.", "In the Mirror City,\nthe Mimic wears your shape.", "The final fortress.\nTake back your face."]
 
           var state = "menu"
           var level = 0
@@ -143,6 +143,8 @@ jobs:
           var buttons = {"left": Vector2(24, 154), "right": Vector2(66, 154), "atk": Vector2(262, 154), "jump": Vector2(300, 138),
               "power": Vector2(294, 98), "dash": Vector2(224, 160), "w0": Vector2(236, 16), "w1": Vector2(266, 16), "w2": Vector2(298, 16)}
           var cine = {}
+          var W = 320.0
+          var base = {}
           var stick = -1
           var origin = Vector2.ZERO
           var stickx = 0
@@ -158,6 +160,7 @@ jobs:
           var amb
 
           func _ready():
+              base = buttons.duplicate()
               randomize()
               save.load("user://save.cfg")
               for i in 6:
@@ -359,7 +362,7 @@ jobs:
                   p.dive = true
                   p.inv = 0.8
                   play("ult")
-                  say(["METEOR FANG!", "EARTH HAMMER!", "FALLING LOTUS!"][hero])
+                  say(["RYUUSEI GA!", "DAICHI-TSUCHI!", "RAKKA RENGE!"][hero])
                   return
               if p.en >= 25 and p.en < 100 and p.cool > 0.25:
                   p.en -= 25
@@ -372,7 +375,7 @@ jobs:
                   p.x += p.face * 110
                   p.inv = 0.5
                   play("ult")
-                  say(["FLASH CUT!", "BULL RUSH!", "GHOST STEP!"][hero])
+                  say(["ISSEN!", "MOUGYUU TOSSHIN!", "KAGE-WATARI!"][hero])
                   return
               if p.en >= 100:
                   p.en = 0.0
@@ -383,7 +386,7 @@ jobs:
                   flash = 0.5
                   slow = 1.8
                   play("ult")
-                  say(["CRIMSON STORM!", "SKY BREAKER!", "THOUSAND PETALS!"][hero])
+                  say(["OUGI: GUREN ARASHI!", "OUGI: TENKUU KUDAKI!", "OUGI: SENBON ZAKURA!"][hero])
                   for i in 6:
                       if hero == 0:
                           shoot(p.x - 20 - i * 25, G - 22, 260.0 * p.face, true, dmg, 1.4, 10, 44, col, 1)
@@ -398,7 +401,7 @@ jobs:
                   p.rdmg = dmg * 0.7
                   p.inv = 0.7
                   play("ult")
-                  say(["BLADE RUSH!", "IRON BARRAGE!", "PHANTOM STEP!"][hero])
+                  say(["HAYATE RENZAN!", "TEKKEN RENDA!", "GENEI RANBU!"][hero])
                   if hero == 2:
                       p.x += p.face * 60
               elif p.en >= 25:
@@ -417,7 +420,7 @@ jobs:
                       for d in [-12, 0, 12]:
                           shoot(p.x, p.y - 14 + d, p.face * 190.0, true, dmg, 1.1, 8, 8, col, 2)
               else:
-                  say("Power kom")
+                  say("Not enough power")
 
           func start_cine(f):
               cine = {"f": f, "t": 1.8, "n": 0.45}
@@ -427,7 +430,7 @@ jobs:
               p.dash = 0.0
               p.en = min(p.en + 20.0, 100.0)
               play("ult")
-              say(["SHADOW EXECUTION", "TITAN UPPERCUT", "STAR RAIN"][hero])
+              say(["KAGE SHOKEI", "SHOURYUU-KUDAKI", "HOSHI-SHIGURE"][hero])
 
           func run_cine(dt):
               var f = cine.f
@@ -472,6 +475,8 @@ jobs:
                   p.combo = (p.combo + 1) % 3 if p.chain > 0 else 0
                   p.atk = w[3]
                   p.chain = w[3] + 0.4
+                  if p.combo == 2:
+                      say("SAN NO TACHI!")
                   play("swing")
                   if weapon == 6:
                       for d in [-5, 5]:
@@ -555,7 +560,7 @@ jobs:
                   f.cool -= dt
                   if f.k == 5 and not f.rage and f.hp < f.max * 0.5:
                       f.rage = true
-                      say("ASH KING: EKHONO SHESH HOY NI!")
+                      say("ASH KING: THIS IS NOT OVER!")
                       spawn(1, f.x - 60)
                       spawn(1, f.x + 60)
                   if f.k >= 3:
@@ -629,6 +634,10 @@ jobs:
           func _process(delta: float):
               var dt = min(delta, 0.033)
               t += dt
+              W = get_viewport_rect().size.x
+              position.x = floor((W - 320.0) / 2.0) if state in ["menu", "help", "loadout", "settings"] else 0.0
+              for k in base:
+                  buttons[k] = base[k] + Vector2(W - 320.0 if base[k].x > 160 else 0.0, 0.0)
               hitt -= dt
               land = max(land - dt, 0.0)
               if hitt <= 0:
@@ -658,7 +667,7 @@ jobs:
                   flash = max(flash - dt, 0.0)
                   var wdt = dt * (0.3 if slow > 0 else 1.0)
                   update_player(dt)
-                  if not waves.is_empty() and p.x > waves[0] - 150:
+                  if not waves.is_empty() and p.x > waves[0] - 250:
                       var x = waves.pop_front()
                       for i in 1 + randi() % (2 + level):
                           spawn(randi() % (2 if level == 0 else 3), x + 40 + i * 24)
@@ -717,7 +726,7 @@ jobs:
 
           func _input(e):
               if e is InputEventScreenTouch and e.pressed:
-                  var q = e.position
+                  var q = e.position - position
                   if state == "menu":
                       if q.y > 150:
                           state = "help" if q.x < 107 else ("loadout" if q.x < 214 else "settings")
@@ -874,11 +883,11 @@ jobs:
 
           func _draw():
               var skies = [Color(0.12, 0.08, 0.16), Color(0.22, 0.07, 0.05), Color(0.05, 0.14, 0.12), Color(0.06, 0.09, 0.2), Color(0.16, 0.14, 0.2), Color(0.2, 0.03, 0.03)]
-              rect(0, 0, 320, 180, skies[level % 6])
+              rect(-position.x, 0, W, 180, skies[level % 6])
               draw_circle(Vector2(250, 36), 16, Color(0.9, 0.6, 0.4, 0.8))
               for layer in [1, 2]:
-                  for i in 9:
-                      var x = fposmod(i * 47.0 - cam * layer * 0.2, 420.0) - 50
+                  for i in 12:
+                      var x = fposmod(i * 47.0 - cam * layer * 0.2, 564.0) - 50
                       var h = 30 + (i * 37 * layer) % 45
                       rect(x, G - h, 22, h, skies[level % 6].lightened(0.16 - layer * 0.05))
               if state == "menu":
@@ -886,17 +895,17 @@ jobs:
                   text("[ HELP ]", 30, 170, 10)
                   text("[ WEAPONS ]", 130, 170, 10)
                   text("[ SETTINGS ]", 230, 170, 10)
-                  text("Hero beche nao", 122, 46)
+                  text("Choose your hero", 120, 46)
                   for i in 3:
                       hero = i
                       figure(53 + i * 107 + cam, 112, 1, 2.0, Color(0.08, 0.08, 0.1), HEROES[i][4], 0.0, false, 0.0, HEROES[i][5])
                       text("%s  Lv%d\n%s" % [HEROES[i][0], rank(), HEROES[i][6]], 30 + i * 107, 130)
                   return
               if state == "help":
-                  text("KIVABE KHELBE\n< >  : hata (double tap = dash)\nATK : 3-hit combo\nJUMP : duibar = double jump\nDASH : shotru-r aghat-er muhurte chapo\n   = SLOW MOTION KILL\nSUPER 25 : special | hawai = dive\n   dash-er por = flash strike\nSUPER 35 : ATK combo-r majhe = rush\nSUPER full : ultimate\nUpore 3 ta slot = weapon change\n[ tap ]", 20, 16, 9)
+                  text("HOW TO PLAY\n< >  : Move (double tap = dash)\nATK : 3-hit combo (Sandan Giri)\nJUMP : tap twice for double jump\nDASH : press as an enemy strikes\n   for a slow-motion kill\nSUPER 25 : special | in air = dive\n   just after dash = flash strike\nSUPER 35 : during ATK combo = rush\nSUPER full : Ougi (ultimate)\nTop 3 slots : switch weapon\n[ TAP ]", 20, 16, 9)
                   return
               if state == "loadout":
-                  text("WEAPON SLOTS (tap = bodlao)\nUnlocked %d/7, level barle aro" % unlocked(), 60, 24, 10)
+                  text("WEAPON SLOTS (tap = bodlao)\nUnlocked %d/7, level up for more" % unlocked(), 60, 24, 10)
                   for i in 3:
                       rect(14 + i * 100, 66, 92, 66, Color(0, 0, 0, 0.6))
                       figure(52 + i * 100 + cam, 118, 1, 1.6, Color(0.08, 0.08, 0.1), HEROES[hero][4], 0.0, false, 0.0, slot(i))
@@ -910,8 +919,8 @@ jobs:
                       rect(70, 42 + i * 28, 180, 22, Color(0, 0, 0, 0.6))
                       text(rows[i], 80, 57 + i * 28, 10)
                   return
-              rect(0, G, 320, 30, Color(0.1, 0.09, 0.09))
-              for i in 22:
+              rect(-position.x, G, W, 30, Color(0.1, 0.09, 0.09))
+              for i in int(W / 16.0) + 2:
                   rect(i * 16 - fposmod(cam, 16.0), G, 14, 2, Color(0.3, 0.25, 0.22))
               for r in plats:
                   rect(r.position.x - cam, r.position.y, r.size.x, r.size.y, Color(0.35, 0.3, 0.3))
@@ -970,9 +979,9 @@ jobs:
               for q in parts:
                   rect(q[0] - cam, q[1], 2, 2, q[5])
               if slow > 0:
-                  rect(0, 0, 320, 180, Color(0.3, 0.5, 1.0, 0.18))
+                  rect(-position.x, 0, W, 180, Color(0.3, 0.5, 1.0, 0.18))
               if flash > 0:
-                  rect(0, 0, 320, 180, Color(HEROES[hero][4], flash))
+                  rect(-position.x, 0, W, 180, Color(HEROES[hero][4], flash))
               rect(6, 6, 80, 5, Color(0.2, 0, 0))
               rect(6, 6, 80 * max(p.hp, 0) / p.max, 5, Color(0.9, 0.2, 0.2))
               rect(6, 13, 80 * p.en / 100.0, 3, Color(0.3, 0.7, 1))
@@ -990,16 +999,16 @@ jobs:
                   draw_arc(origin, 16, 0, TAU, 20, Color(1, 1, 1, 0.3), 2.0)
                   draw_circle(origin + Vector2(stickx * 12, 0), 7, Color(1, 1, 1, 0.3))
               if not cine.is_empty():
-                  rect(0, 0, 320, 34, Color.BLACK)
-                  rect(0, 150, 320, 30, Color.BLACK)
+                  rect(0, 0, W, 34, Color.BLACK)
+                  rect(0, 150, W, 30, Color.BLACK)
               if hits > 1:
-                  text("%d HITS" % hits, 250, 40, 10, Color(1, 0.6, 0.2))
+                  text("%d HITS" % hits, W - 70, 40, 10, Color(1, 0.6, 0.2))
               if msgt > 0:
-                  text(msg, 100, 52, 10, Color(1, 0.85, 0.3))
+                  text(msg, W / 2.0 - 70, 52, 10, Color(1, 0.85, 0.3))
               if state != "play":
-                  rect(0, 40, 320, 90, Color(0, 0, 0, 0.85))
-                  var s = STORY[level % 6] if state == "story" else ("Tumi porajito.\nAbar uthe darao." if state == "dead" else "Ash King-er poton.\nTumi tomar mukh phire pele.")
-                  text(s + "\n\n[ tap ]", 40, 62, 10)
+                  rect(0, 40, W, 90, Color(0, 0, 0, 0.85))
+                  var s = STORY[level % 6] if state == "story" else ("You have fallen.\nRise again." if state == "dead" else "The Ash King is slain.\nYour face is yours again.")
+                  text(s + "\n\n[ TAP ]", 40 + (W - 320.0) / 2.0, 62, 10)
           EOF
 
       - name: Export and release
